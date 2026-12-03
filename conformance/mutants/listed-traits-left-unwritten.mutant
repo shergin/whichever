@@ -1,0 +1,15 @@
+file: macros/src/dispatch.rs
+breaks: A trait listed after the one an attribute names is told to take an attribute of its own and still gets its impl, so the sentence stands alone, as `docs/limits.md` and `docs/troubleshooting.md` say.
+expect: survives
+reason: The model writes no attribute that lists a second trait; a `stack` value that lists `Other` after `Probe` in the trait under test's attribute, with a probe calling `Other`'s method, would reach it.
+
+find:
+            Some((error, listed)) => {
+                errors.push(error);
+                listed
+            }
+replace:
+            Some((error, _)) => {
+                errors.push(error);
+                vec![]
+            }

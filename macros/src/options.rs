@@ -428,6 +428,7 @@ impl Parse for TraitOptions {
             path,
             options,
             subject,
+            ..
         } = DispatchAttribute::parse_for(input, Reader::Block)?;
         if let Some(span) = subject.conversions_span() {
             return Err(Error::new(
@@ -490,6 +491,11 @@ pub(crate) struct DispatchAttribute {
     pub(crate) path: Option<Path>,
     pub(crate) options: TraitOptions,
     pub(crate) subject: SubjectOptions,
+    /// The traits listed after the one the attribute names, `#[dispatch(A,
+    /// B, C)]`, which an attribute does not take: each is a trait of its
+    /// own, the subject's sentence says so, and each is then read as an
+    /// attribute of its own.
+    pub(crate) listed: Vec<Path>,
 }
 
 impl DispatchAttribute {
@@ -510,6 +516,38 @@ impl DispatchAttribute {
             ));
         }
         Ok(())
+    }
+}
+
+impl DispatchAttribute {
+    /// Takes the traits listed after the attribute's own off it, and returns
+    /// the sentence that says an attribute names one trait, with each listed
+    /// trait as an attribute of its own and no options, since the options
+    /// in the list are the first trait's. Read so, each listed trait gets
+    /// its impl, and the sentence stands alone.
+    pub(crate) fn take_listed(&mut self) -> Option<(Error, Vec<DispatchAttribute>)> {
+        let listed = std::mem::take(&mut self.listed);
+        let first = listed.first()?;
+        let spelled = spelling::spelled(first);
+        let others = if listed.len() > 1 {
+            " and each trait after it"
+        } else {
+            ""
+        };
+        let error = Error::new_spanned(
+            quote!(#(#listed)*),
+            format!("an attribute names one trait, and the options after it are that trait's; give `{spelled}`{others} an attribute of its own, `#[whichever::dispatch({spelled})]`"),
+        );
+        let attributes = listed
+            .into_iter()
+            .map(|path| DispatchAttribute {
+                path: Some(path),
+                options: TraitOptions::default(),
+                subject: SubjectOptions::default(),
+                listed: vec![],
+            })
+            .collect();
+        Some((error, attributes))
     }
 }
 
@@ -626,6 +664,7 @@ impl DispatchAttribute {
             mutable_routes: vec![],
         };
         let mut subject = SubjectOptions::default();
+        let mut listed = vec![];
         if let Some(path) = &path {
             // `Item<'a> = ..` as the first thing is read as a trait path.
             if input.peek(Token![=]) {
@@ -637,7 +676,12 @@ impl DispatchAttribute {
                 input.parse::<Token![,]>()?;
             }
         }
-        parse_options(input, |key, input| {
+        parse_separated(input, |input| {
+            if path.is_some() && is_listed_trait(input) {
+                listed.push(input.parse::<Path>()?);
+                return Ok(());
+            }
+            let key: Ident = input.parse()?;
             if key == "mismatch" {
                 let content;
                 parenthesized!(content in input);
@@ -716,12 +760,33 @@ impl DispatchAttribute {
             path,
             options,
             subject,
+            listed,
         })
     }
 }
 
 fn given_twice(key: &Ident) -> Error {
     Error::new(key.span(), format!("`{key}` is given twice"))
+}
+
+/// Returns whether the next element of an attribute's list, after the
+/// trait it names, is another trait: a path followed by a comma or by the
+/// end, as no option is, and spelled as a trait is, with a path, generic
+/// arguments or a name that begins with a capital. A lowercase name alone
+/// is taken for an option that lost its value.
+fn is_listed_trait(input: ParseStream) -> bool {
+    let fork = input.fork();
+    let Ok(path) = fork.parse::<Path>() else {
+        return false;
+    };
+    if !fork.is_empty() && !fork.peek(Token![,]) {
+        return false;
+    }
+    let first = &path.segments[0];
+    path.leading_colon.is_some()
+        || path.segments.len() > 1
+        || !first.arguments.is_none()
+        || first.ident.to_string().starts_with(char::is_uppercase)
 }
 
 /// The error for `Name<..> = Type`, an attempt to fix a generic associated
@@ -1400,6 +1465,42 @@ mod tests {
         );
         assert!(fixed("F").as_value().is_ok());
         assert!(fixed("L").as_type().is_ok());
+    }
+
+    #[test]
+    fn a_trait_listed_after_the_attributes_own_is_a_trait_of_its_own() {
+        let spelled = |attribute: &DispatchAttribute| -> Vec<String> {
+            attribute.listed.iter().map(spelling::spelled).collect()
+        };
+        let listed = attribute("Shape, Named, Area = u32, other::Drawn, Encoder<Json>,");
+        assert_eq!(
+            spelled(&listed),
+            ["Named", "other::Drawn", "Encoder<Json>"],
+            "a capital, a path or generic arguments spell a trait"
+        );
+        assert_eq!(
+            listed.options.overrides.len(),
+            1,
+            "the options stay the first trait's"
+        );
+        assert!(
+            syn::parse_str::<DispatchAttribute>("Shape, inline").is_err(),
+            "a lowercase name alone is an option that lost its value"
+        );
+        assert!(
+            syn::parse_str::<DispatchAttribute>("Shape, Item<'a> = u8").is_err(),
+            "a generic associated type is still an override, refused"
+        );
+        let unlisted = attribute("Area = u32, Named = u8");
+        assert!(unlisted.listed.is_empty() && unlisted.path.is_none());
+        let mut taken = attribute("Shape, Named, Drawn");
+        let (error, attributes) = taken.take_listed().expect("two listed");
+        assert!(error
+            .to_string()
+            .starts_with("an attribute names one trait, and the options after it are that trait's; give `Named` and each trait after it"));
+        assert_eq!(attributes.len(), 2);
+        assert!(taken.listed.is_empty());
+        assert!(attribute("Shape").take_listed().is_none());
     }
 
     #[test]

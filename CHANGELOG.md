@@ -5,6 +5,20 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- Several traits in one attribute,
+  `#[whichever::dispatch(Shape, Drawable)]`, as `enum_dispatch` and other
+  crates write them, get one error: "an attribute names one trait, and
+  the options after it are that trait's; give `Drawable` an attribute of
+  its own". It was "unknown option `Drawable`", and the attribute was
+  dropped, so every trait in it, the first one included, was missing its
+  impl, with an E0277 at each use. Each listed trait now gets its impl as if it had an
+  attribute of its own, so the error is the only one. A name after the
+  trait is read as a second trait when it is a path or begins with a
+  capital; a lowercase name, such as `inline`, is still an unknown
+  option. `docs/limits.md`, `docs/troubleshooting.md`,
+  `docs/options.md`, `docs/structs.md`,
+  `docs/moving-from-enum-dispatch.md` and the crate docs say so. Two
+  snapshots are new, and none changed.
 - rustc's help for a bound that a dispatch struct's impl lacks now lands
   on the struct's declaration, `pub struct Env<Syntax: Sorts, Books>`.
   Following it is the fix, since every impl the attribute writes copies

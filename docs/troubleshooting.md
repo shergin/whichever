@@ -88,6 +88,31 @@ impl Shape for Wrapper {}
 If the type is another crate's, see "cannot find `Trait` in `other`"
 below.
 
+### "an attribute names one trait"
+
+```text
+error: an attribute names one trait, and the options after it are that trait's; give `Drawable` an attribute of its own, `#[whichever::dispatch(Drawable)]`
+```
+
+It points at the traits after the first, as in
+`#[whichever::dispatch(Shape, Drawable)]`. With more than one, it says
+"give `Drawable` and each trait after it an attribute of its own".
+
+**What it means.** An attribute dispatches one trait, and the options
+written after it are that trait's. A list of traits, as `enum_dispatch`
+and other crates write it, would leave unclear which trait an option is
+for. Each listed trait still gets its impl, so this error is the only
+one, and the uses of the traits compile.
+
+**The fix.** Give each trait an attribute of its own, on the enum or on
+the struct:
+
+```rust
+#[whichever::dispatch(Shape)]
+#[whichever::dispatch(Drawable)]
+pub enum AnyShape { /* .. */ }
+```
+
 ### "`std::fmt::Display` is not `#[dispatchable]`"
 
 ```text

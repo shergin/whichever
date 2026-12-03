@@ -46,6 +46,16 @@ On this page:
 - **A dispatch enum needs at least one variant.** An enum with no
   variants has nothing to forward to. Add the variants, or leave the
   attribute off.
+- **An attribute names one trait.** The options after a trait are that
+  trait's, so in a list such as `#[whichever::dispatch(Shape, Drawable)]`
+  nothing would say which trait an option belongs to. You get an error
+  on `Drawable` that says to give it an attribute of its own. Repeat the
+  attribute, one trait per attribute, on an enum or a struct:
+  `#[whichever::dispatch(Shape)]` and `#[whichever::dispatch(Drawable)]`.
+  Each trait in the list still gets its impl, so the error is the only
+  one. A name after the trait is taken for a second trait when it is a
+  path or begins with a capital; a lowercase name, such as `inline`, is
+  an unknown option.
 - **Every variant a trait is forwarded to holds exactly one unnamed
   field, `Name(Payload)`, or marks the field to forward to with
   `#[dispatch]`.** The forwarding arm needs one value to call the method

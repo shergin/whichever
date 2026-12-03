@@ -65,7 +65,8 @@ pub struct Beacon {
 
 A field may list the traits it is the [target](glossary.md#target) of.
 The field marked with a bare `#[dispatch]` takes every trait that no
-other field lists:
+other field lists. The struct's attribute names one trait each, as an
+enum's does:
 
 ```rust
 #[whichever::dispatch(Rom)]

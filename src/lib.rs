@@ -473,8 +473,10 @@
 //!
 //! ## Several traits on one enum
 //!
-//! Repeat the attribute, one trait per attribute. A supertrait is one more
-//! attribute:
+//! Repeat the attribute, one trait per attribute, since the options after a
+//! trait are that trait's; a list,
+//! `#[whichever::dispatch(Shape, Drawable)]`, gives an error that says so.
+//! A supertrait is one more attribute:
 //!
 //! ```
 //! #[whichever::dispatchable]
@@ -1676,6 +1678,11 @@
 //!
 //! ### The enum and its variants
 //!
+//! - **An attribute names one trait**, on an enum or a struct, since the
+//!   options after a trait are that trait's. A list,
+//!   `#[whichever::dispatch(Shape, Drawable)]`, gives an error on
+//!   `Drawable` that says to give it an attribute of its own; each listed
+//!   trait still gets its impl.
 //! - **Every variant a trait is forwarded to holds exactly one unnamed
 //!   field, `Name(Payload)`, or marks the field to forward to with
 //!   `#[dispatch]`.** The arm needs one value to call the method on. The

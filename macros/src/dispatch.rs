@@ -55,16 +55,30 @@ pub(crate) fn expand_subject(
     };
     let mut attributes = vec![];
     for tokens in arguments {
-        let parsed = DispatchAttribute::read(tokens, captured.words()).and_then(|attribute| {
-            attribute.check_path()?;
-            Ok(attribute)
-        });
-        match parsed {
-            Ok(attribute) => {
-                errors.extend(attribute.stray_options(captured.words()));
-                attributes.push(attribute);
+        let parsed = DispatchAttribute::read(tokens, captured.words());
+        let mut attribute = match parsed {
+            Ok(attribute) => attribute,
+            Err(error) => {
+                errors.push(error);
+                continue;
             }
-            Err(error) => errors.push(error),
+        };
+        // Traits listed after the attribute's own are told, and each is
+        // read as the attribute of its own it was meant to be.
+        let listed = match attribute.take_listed() {
+            Some((error, listed)) => {
+                errors.push(error);
+                listed
+            }
+            None => vec![],
+        };
+        for attribute in std::iter::once(attribute).chain(listed) {
+            if let Err(error) = attribute.check_path() {
+                errors.push(error);
+                continue;
+            }
+            errors.extend(attribute.stray_options(captured.words()));
+            attributes.push(attribute);
         }
     }
     // An option of a trait's impl written apart from the one trait the item

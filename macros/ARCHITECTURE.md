@@ -1614,6 +1614,32 @@ primary span, which is the same either way, and reads no help. No line
 of `conformance/known.tsv` is added or deleted. No build that compiled
 changes meaning.
 
+### Stage 32: one trait per attribute
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`. A second trait in the subject's attribute,
+`#[dispatch(Shape, Drawable)]`, was read as an option and refused as an
+unknown one, and the attribute with it, so every trait in the list lacked
+its impl and each use added an E0277, against 3.8. `parse_for` in
+`options.rs` reads an element after the attribute's trait that is a path
+followed by a comma or the end, and spelled as a trait is, with a path,
+generic arguments or a capital (`is_listed_trait`), into
+`DispatchAttribute::listed`; a lowercase name alone is still an unknown
+option, and a block's attribute, which names no trait, reads none.
+`expand_subject` takes them off with `take_listed`, reports one sentence
+over them, and reads each as an attribute of its own with no options,
+which stay the first trait's, so each gets its impl and the sentence
+stands alone. The unit test
+`a_trait_listed_after_the_attributes_own_is_a_trait_of_its_own` in
+`options.rs` pins the reading. The compile-fail cases
+`traits_listed_in_one_attribute` and
+`struct_traits_listed_in_one_attribute` are new, each using every listed
+trait; no snapshot and no golden moved. The mutant
+`listed-traits-left-unwritten` drops the listed traits' impls and is
+expected to survive: the model writes no attribute that lists a second
+trait. No line of `conformance/known.tsv` is added or deleted. A build
+that compiled reads as it did.
+
 ## 5. Invariants every stage keeps
 
 - The generated impl is the one a careful hand writes: a `match`, one fully
