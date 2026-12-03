@@ -239,6 +239,66 @@ error that asks for a body. A generic associated type over such a field
 is declared in a partial impl block. `field` and `value` on an inherent
 method without a receiver are an error: there is no value to read.
 
+## A public struct over a private enum
+
+A public struct over a private enum is what the attribute on a struct is
+for. Its methods, consts and functions are forwarded as usual. When the
+trait is `pub` too, an associated type is the exception: write it
+yourself, with an [override](glossary.md#override) on the attribute:
+
+```rust
+#[whichever::dispatch(Store)]
+enum Inner {
+    Memory(Memory),
+    Disk(Disk),
+}
+
+#[whichever::dispatch(Store, Item = u32)]
+pub struct Handle {
+    inner: Inner,
+}
+```
+
+The impl then says `type Item = u32;`, as a hand-written one would.
+
+Why: without the override, the struct takes the type from its field's
+type, `type Item = <Inner as Store>::Item;`. An associated type is part
+of the impl's public face, since any crate could name it as
+`<Handle as Store>::Item`. So when the struct and the trait are `pub` and
+`Inner` is not, rustc refuses that line:
+
+```text
+error[E0446]: private type `Inner` in public interface
+```
+
+The attribute cannot write the type for you. It does not know the type
+that `<Inner as Store>::Item` stands for, and a macro cannot see that
+`Inner` is private.
+
+A generic associated type cannot be an override. Declare it in a
+[partial impl block](partial-impl-blocks.md), beside the trait's other
+associated types, with the struct's attribute bare:
+
+```rust
+#[whichever::dispatch]
+pub struct Handle {
+    inner: Inner,
+}
+
+#[whichever::dispatch]
+impl Lend for Handle {
+    type Item = u8;
+    type Window<'a> = &'a [u8];
+}
+```
+
+The same holds for a `pub` enum whose first variant holds a private
+payload. A trait that is `pub(crate)` makes no public impl, so it needs
+none of this; a crate-private restatement of a public trait, such as
+`core::future::Future`, does. See
+[troubleshooting.md](troubleshooting.md#private-type-inner-in-public-interface)
+for rustc's message in full.
+
 ## A trait in some builds only
 
 A wrapper may implement a trait on some targets only, or with some

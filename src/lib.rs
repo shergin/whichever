@@ -1441,6 +1441,16 @@
 //! The field does not have to be a dispatch enum. Any implementor works, so
 //! the same attribute also replaces a field-delegation derive.
 //!
+//! **A public struct over a private enum writes its associated types.**
+//! The struct takes an associated type from its field's type,
+//! `type Item = <Inner as Store>::Item;`. An associated type is part of the
+//! impl's public face, so when the struct and the trait are `pub` and
+//! `Inner` is not, rustc refuses that line with E0446, "private type
+//! `Inner` in public interface". Write the type with an override,
+//! `#[whichever::dispatch(Store, Item = u32)]`, or in a partial impl block,
+//! which a generic associated type needs. The methods and consts need
+//! nothing. See [the limit](#associated-items).
+//!
 //! **A struct with several fields marks one.** Without a mark the attribute
 //! cannot tell which field is meant, and you get an error that says to mark
 //! it with `#[dispatch]` or to name the trait on it, `#[dispatch(Trait)]`.
@@ -1765,6 +1775,16 @@
 //!   block.** It cannot come from the first variant, and no option on the
 //!   attribute gives it. A struct takes it from its field's type, except
 //!   through a route.
+//! - **A public impl cannot take an associated type from a private type.**
+//!   The attribute writes `type Item = <Inner as Store>::Item;`, naming the
+//!   struct's field type or the enum's first payload, and rustc refuses a
+//!   private type there with E0446 where the struct or enum and the trait
+//!   are `pub`. For a restatement, the trait is the one it restates, such
+//!   as `core::future::Future`. A hand writes the type itself, which the
+//!   attribute does not know, and a macro cannot see that a type is
+//!   private, so the error is rustc's. Write the type with an override,
+//!   `Item = u32`, or in a partial impl block, which a generic associated
+//!   type needs.
 //! - **An associated const is checked only in some cases.** A const of a
 //!   type other than an integer, a float, `bool`, `char` or `&str`, or on
 //!   an enum with a type or const parameter, is taken from the first
@@ -1874,6 +1894,11 @@
 //!   mean the enum has no `#[whichever::dispatch]`, which only its own crate
 //!   can add. Or restate the enum with `remote`, as in
 //!   [enums from other crates](#enums-from-other-crates).
+//! - **"private type `Inner` in public interface"** (`error[E0446]`), or
+//!   "crate-private type", at a `pub` struct or enum. The impl takes an
+//!   associated type from a private field type or payload, which a public
+//!   impl cannot show. Write the type with an override, `Item = u32`, or in
+//!   a partial impl block; see [the limit](#associated-items).
 //! - **An error about the order of attributes.** With `#[async_trait]`,
 //!   `#[dispatchable]` goes below it. With `#[typetag::serde]`, it goes
 //!   above. Either order the other way round is an error.

@@ -5,6 +5,20 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A public impl that takes an associated type from a private type is now
+  a documented limit. A `pub` struct over a `pub(crate)` enum, or a `pub`
+  enum whose first payload is `pub(crate)`, implementing a `pub` trait
+  with an associated type, gets rustc's E0446, "private type `Inner` in
+  public interface": the attribute writes
+  `type Item = <Inner as Store>::Item;`, and a public impl's associated
+  type cannot name a private type. A restatement of a public trait, such
+  as `core::future::Future`, makes a public impl too. A macro cannot see
+  that a type is private, so the error stays rustc's. Write the type with
+  an override, `Item = u32`, or in a partial impl block, which a generic
+  associated type needs; methods, consts and functions without a
+  receiver are not affected. `docs/limits.md`, `docs/structs.md`,
+  `docs/partial-impl-blocks.md`, `docs/troubleshooting.md` and the crate
+  docs say so. One snapshot is new, and none changed.
 - A method of an inherent block marked `#[dispatch(*)]` whose body is not
   one `match self` gets its error alone. Its body was compiled as written,
   so a body with a check before a `match self` that names only the
