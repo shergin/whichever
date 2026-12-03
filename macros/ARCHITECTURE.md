@@ -681,8 +681,13 @@ expansions, so a trait a field names that the attribute does not is taken
 for a block's, and the trait's first use says when the impl is missing.
 What can be told from one expansion is: one name spelled two ways, reported
 at the struct's attribute on the field's mark (`expand_subject`) and at a
-partial block on its trait path (`expand_partial`), through
-`Entries::spelt_otherwise`. The home then hands the struct on with that
+partial block on its trait path (`expand_partial`), and, on a struct of
+more than one field, a name a typo away from the home's on the same path
+(`misspelt`, through `options::closest`), reported on the field's mark at
+either home; both through `Entries::spelt_otherwise`, which says which
+(`Respelt`). A block's trait that close to a trait the bare field takes is
+taken for a typo, the limit; the sentence names the way around, the path
+in front, `self::`, that a typo does not have (`elsewhere`). The home then hands the struct on with that
 field naming the trait as the home spells it (`Subject::naming`), so the
 impl is written for the field that was meant and the calls around it
 resolve: the sentence stands alone, with no rustc error on a bare field
@@ -808,6 +813,15 @@ the unit test in `spans.rs` holds the rest: it reads those modules and
 names a bare `quote!` or `parse_quote!`, which writes at the call site,
 inside `implement!` the trait's attribute, and an identifier or a lifetime
 built at `Span::mixed_site()` or `Span::call_site()` without a location.
+The automatic bound, `T: Trait` for a payload that is the subject's type
+parameter `T`, is written on the parameter, ahead of the subject's own
+bounds (`with_payload_bounds`), and not in a `where` clause: rustc's help
+for a bound the impl lacks is written after the parameter, after its last
+bound that the user wrote, or at the end of the `where` clause, and a
+clause the impl wrote would hold it, at the call site or at a token the
+user cannot edit. On the parameter, the help lands on the subject's
+declaration, which every impl the attribute writes copies, so following
+it is the fix.
 
 ## 4. Plan
 
@@ -1580,6 +1594,90 @@ pinned over the attribute and a silent block, whose probe through the trait
 resolves; the mutant `struct-without-marked-field-withholds-impl` withholds
 the impl again, and its witness `s0=struct-unmarked s1=none` diverges with
 the probe's E0277.
+
+### Stage 31: rustc's help for a bound lands on the subject
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`. A struct whose trait's supertrait goes to another field needs
+that field's bound, which the automatic bound does not write, and rustc's
+help for it was written at the end of the impl's generated `where`
+clause, whose `where` token `make_where_clause` built at the call site,
+the trait's `#[dispatchable]`: in the trait's crate, as
+`#[whichever::dispatchable], Syntax: Sorts`. Locating that token at the
+subject moved the help into the struct's file but left it unreadable,
+`pub struct Env, Syntax: Sorts<Syntax, Books>`. `with_payload_bounds`
+now writes the bound on the parameter, ahead of its own bounds, so the
+help reads `pub struct Env<Syntax: Sorts, Books>`, or `Syntax: Clone +
+Sorts` after a bound the user wrote on the parameter or in the struct's
+own `where` clause (3.8). The goldens `generic_payloads`,
+`newtype` and `restated_enum` moved, each `where` clause of automatic
+bounds becoming bounds on the parameters; the compile-fail case
+`struct_bound_help_on_the_struct` is new, and no snapshot moved. The
+mutant `payload-bound-in-a-where-clause` writes the `where` clause again
+and is expected to survive: the matrix judges a diagnostic by its
+primary span, which is the same either way, and reads no help. No line
+of `conformance/known.tsv` is added or deleted. No build that compiled
+changes meaning.
+
+### Stage 32: one trait per attribute
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`. A second trait in the subject's attribute,
+`#[dispatch(Shape, Drawable)]`, was read as an option and refused as an
+unknown one, and the attribute with it, so every trait in the list lacked
+its impl and each use added an E0277, against 3.8. `parse_for` in
+`options.rs` reads an element after the attribute's trait that is a path
+followed by a comma or the end, and spelled as a trait is, with a path,
+generic arguments or a capital (`is_listed_trait`), into
+`DispatchAttribute::listed`; a lowercase name alone is still an unknown
+option, and a block's attribute, which names no trait, reads none.
+`expand_subject` takes them off with `take_listed`, reports one sentence
+over them, and reads each as an attribute of its own with no options,
+which stay the first trait's, so each gets its impl and the sentence
+stands alone. The unit test
+`a_trait_listed_after_the_attributes_own_is_a_trait_of_its_own` in
+`options.rs` pins the reading. The compile-fail cases
+`traits_listed_in_one_attribute` and
+`struct_traits_listed_in_one_attribute` are new, each using every listed
+trait; no snapshot and no golden moved. The mutant
+`listed-traits-left-unwritten` drops the listed traits' impls and is
+expected to survive: the model writes no attribute that lists a second
+trait. No line of `conformance/known.tsv` is added or deleted. A build
+that compiled reads as it did.
+
+### Stage 33: a typo in a field's trait
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`, with the record "A typo in a field's trait is a
+sentence", which completes "A field's trait may be a partial block's".
+A field's mark a typo away from a trait the struct's attribute names, and
+no field names, was taken for a partial block's trait and not reported, so
+the home's trait went to the bare field and the first error was at a use.
+`Entries::spelt_otherwise` in `subject.rs` now returns how the field spells
+the home's trait, `Respelt::Path` as before or `Respelt::Typo`: a trait the
+attributes do not name, on a struct of more than one field, with the same
+path in front, generic arguments as `same_name` takes them, and a last
+name `closest` takes for the home's (`misspelt`). `expand_subject` and
+`expand_partial` write the typo's sentence on the field's mark, naming the
+way around for a block's trait that close, `elsewhere`, and hand the
+struct on named as meant, as for a path, so the sentence stands alone. The
+unit tests `a_home_finds_the_field_that_names_its_trait_with_a_typo` and
+`a_typo_is_written_elsewhere_with_another_path_in_front` pin the reading
+and the way around. The compile-fail cases
+`struct_trait_misspelt_on_a_field`, `block_trait_misspelt_on_a_field`
+and, for the limit, `block_trait_a_typo_from_the_bare_fields` are new; the
+behaviour test `per_trait_fields` runs the way around. No snapshot and no
+golden moved. The conformance matrix gains the `s0` value
+`struct-trait-typo`, a field marked `Prob` where the home spells `Probe`,
+in the zone `field-traits`, with the limits `field-trait-typo` and
+`block-trait-typo` on the field's mark; `census.txt` was blessed, the
+array redrawn. The mutants `field-trait-typo-unreported` and
+`block-trait-typo-unreported` drop the sentence at each home, and their
+witnesses `s0=struct-trait-typo s1=none` and `s0=struct-trait-typo s1=none
+path=block` diverge with the probe's E0277 on the bare `u64`. No line of
+`conformance/known.tsv` is added or deleted. A build that compiled with a
+field's trait a typo from a home's trait that no field names, the limit
+included, no longer compiles, and says why.
 
 ## 5. Invariants every stage keeps
 

@@ -121,6 +121,11 @@ axis! {
         /// tell which field is meant, and you get an error. The impl is
         /// still written, around no field" (limits.md, #46).
         StructUnmarked = "struct-unmarked",
+        /// The struct of `struct-trait` whose field names the trait with a
+        /// typo, `#[dispatch(Prob)]`, where its home spells `Probe`: the
+        /// home's sentence asks whether `Probe` was meant, and the impl is
+        /// written for the field (a-typo-in-a-fields-trait-is-a-sentence.md).
+        StructTraitTypo = "struct-trait-typo",
     }
 }
 

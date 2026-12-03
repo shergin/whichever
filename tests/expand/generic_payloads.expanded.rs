@@ -14,11 +14,7 @@ pub enum Lazy<Raw, Parsed> {
 #[allow(unused_imports)]
 pub(crate) use __whichever_dispatch_Lazy_d6a93dcd26f41e0e_8_1 as Lazy;
 #[automatically_derived]
-impl<Raw, Parsed> Weigh for Lazy<Raw, Parsed>
-where
-    Raw: Weigh,
-    Parsed: Weigh,
-{
+impl<Raw: Weigh, Parsed: Weigh> Weigh for Lazy<Raw, Parsed> {
     #[inline]
     fn weight(&self) -> u32 {
         match self {
@@ -36,10 +32,7 @@ pub struct Wrapper<T>(T);
 #[allow(unused_imports)]
 pub(crate) use __whichever_dispatch_Wrapper_dd7a094c91200ce5_15_1 as Wrapper;
 #[automatically_derived]
-impl<T> Weigh for Wrapper<T>
-where
-    T: Weigh,
-{
+impl<T: Weigh> Weigh for Wrapper<T> {
     #[inline]
     fn weight(&self) -> u32 {
         match self {

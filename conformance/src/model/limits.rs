@@ -105,6 +105,12 @@ pub enum Limit {
     /// A struct's field naming the trait a partial block's header names,
     /// spelled another way.
     BlockTraitSpelt,
+    /// A struct's field naming a trait a typo away from the one its
+    /// attribute names and no field names.
+    FieldTraitTypo,
+    /// A struct's field naming a trait a typo away from the one a partial
+    /// block's header names and no field names.
+    BlockTraitTypo,
     /// A partial block's method naming a field of the struct other than
     /// the one its trait is forwarded to.
     FieldElsewhere,
@@ -208,6 +214,8 @@ impl Limit {
         Limit::ArmsMatchedByPlace,
         Limit::FieldTraitSpelt,
         Limit::BlockTraitSpelt,
+        Limit::FieldTraitTypo,
+        Limit::BlockTraitTypo,
         Limit::FieldElsewhere,
         Limit::TwoFieldsNamed,
         Limit::BodilessInBlock,
@@ -446,6 +454,18 @@ impl Limit {
                 "here spell one trait's name two ways",
                 "block_trait_spelt_two_ways_by_path",
             ),
+            // The home hands the struct on with the field naming the trait
+            // as the home spells it, as for one name spelled two ways.
+            Limit::FieldTraitTypo => entry(
+                "field-trait-typo",
+                "which it names, is on no field; did you mean",
+                "struct_trait_misspelt_on_a_field",
+            ),
+            Limit::BlockTraitTypo => entry(
+                "block-trait-typo",
+                "which a partial impl block implements, is on no field; did you mean",
+                "block_trait_misspelt_on_a_field",
+            ),
             // The block is not read, so the impl it would hold is not
             // written.
             Limit::BodilessInBlock => Entry {
@@ -562,6 +582,8 @@ impl Limit {
             ),
             Limit::FieldTraitSpelt => ("a field names a trait as the struct's attribute spells it", false),
             Limit::BlockTraitSpelt => ("a field names a trait as the block's header spells it", false),
+            Limit::FieldTraitTypo => ("on the field and in the block's header", false),
+            Limit::BlockTraitTypo => ("on the field and in that block's header", false),
             Limit::FieldElsewhere => ("`#[dispatch(Trait)]`, to forward it there", false),
             Limit::TwoFieldsNamed => ("name one, and write a method that needs both by hand", false),
             Limit::FromContradicted => ("so give `from` one value", false),
@@ -608,6 +630,8 @@ impl Limit {
             | Limit::MacroInBlock
             | Limit::FieldTraitSpelt
             | Limit::BlockTraitSpelt
+            | Limit::FieldTraitTypo
+            | Limit::BlockTraitTypo
             | Limit::BodilessInBlock
             | Limit::FromContradicted
             | Limit::IntoRepeated
@@ -690,6 +714,8 @@ impl Limit {
             | Limit::GenericAssociatedType
             | Limit::FieldTraitSpelt
             | Limit::BlockTraitSpelt
+            | Limit::FieldTraitTypo
+            | Limit::BlockTraitTypo
             | Limit::BodilessInBlock
             | Limit::FromContradicted
             | Limit::IntoRepeated

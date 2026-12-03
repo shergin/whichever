@@ -16,11 +16,7 @@ pub use __whichever_Area_94ad65e16aae18b2_10_1 as Area;
 #[allow(unused_imports)]
 pub(crate) use __whichever_dispatch_Pair_62721740f25e63cf_15_1 as Pair;
 #[automatically_derived]
-impl<L, R> Area for other::Pair<L, R>
-where
-    L: Area,
-    R: Area,
-{
+impl<L: Area, R: Area> Area for other::Pair<L, R> {
     #[inline]
     fn area(&self) -> u32 {
         match self {

@@ -1,0 +1,5 @@
+error: an attribute names one trait, and the options after it are that trait's; give `Catalog` an attribute of its own, `#[whichever::dispatch(Catalog)]`
+  --> tests/ui/struct_traits_listed_in_one_attribute.rs:30:30
+   |
+30 | #[whichever::dispatch(Sorts, Catalog)]
+   |                              ^^^^^^^

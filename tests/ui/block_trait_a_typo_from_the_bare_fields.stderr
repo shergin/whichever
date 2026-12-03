@@ -1,0 +1,5 @@
+error: `Decoder` on `reading` is not a trait the struct's attribute names, and `Encoder`, which it names, is on no field; did you mean `Encoder`? If `Decoder` is a partial impl block's trait, write it with a path, `self::Decoder`, on the field and in the block's header
+  --> tests/ui/block_trait_a_typo_from_the_bare_fields.rs:32:16
+   |
+32 |     #[dispatch(Decoder)]
+   |                ^^^^^^^

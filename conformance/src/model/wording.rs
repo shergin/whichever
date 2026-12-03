@@ -10,7 +10,7 @@ use super::limits::{
 };
 use super::path::{Form as PathForm, Site as PathSite};
 use super::receiver::Lends;
-use super::target::{Step, TargetDescriptor, TRAIT_ON_FIELD};
+use super::target::{Step, TargetDescriptor, MISSPELT_TRAIT_ON_FIELD, TRAIT_ON_FIELD};
 use super::{Callee, Receiver, Slot, SlotVariant};
 use crate::cell::Cell;
 use crate::render::context::storage;
@@ -221,6 +221,8 @@ fn takes(cell: &Cell, limit: Limit) -> String {
         | Limit::ArmsMatchedByPlace
         | Limit::FieldTraitSpelt
         | Limit::BlockTraitSpelt
+        | Limit::FieldTraitTypo
+        | Limit::BlockTraitTypo
         | Limit::FieldElsewhere
         | Limit::TwoFieldsNamed
         | Limit::BodilessInBlock
@@ -421,6 +423,13 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
         Limit::BlockTraitSpelt => push(cell.s0.home_prefix().map(|prefix| {
             format!("`{TRAIT_ON_FIELD}` on `held` and `{prefix}::{TRAIT_ON_FIELD}` here")
         })),
+        // The trait as the field spells it, the field, the trait as its
+        // home spells it, and the way around written for the field's.
+        Limit::FieldTraitTypo | Limit::BlockTraitTypo => {
+            push(Some(format!("`{MISSPELT_TRAIT_ON_FIELD}` on `held`")));
+            push(Some(format!("did you mean `{TRAIT_ON_FIELD}`?")));
+            push(Some(format!("`self::{MISSPELT_TRAIT_ON_FIELD}`")));
+        }
         // The method, and the mark that forwards it in the subject's words
         // (#18).
         Limit::BodilessInBlock => {

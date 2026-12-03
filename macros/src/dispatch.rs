@@ -16,7 +16,7 @@ use crate::protocol::{
     carrier_macro, carrier_path, BlockRequest, CarriedSubject, Implementation, TraitRequest,
 };
 use crate::spelling;
-use crate::subject::{Entries, Subject};
+use crate::subject::{elsewhere, Entries, Respelt, Subject};
 
 /// The name the facade crate is published under; a renamed dependency is
 /// resolved through `proc-macro-crate`.
@@ -55,16 +55,30 @@ pub(crate) fn expand_subject(
     };
     let mut attributes = vec![];
     for tokens in arguments {
-        let parsed = DispatchAttribute::read(tokens, captured.words()).and_then(|attribute| {
-            attribute.check_path()?;
-            Ok(attribute)
-        });
-        match parsed {
-            Ok(attribute) => {
-                errors.extend(attribute.stray_options(captured.words()));
-                attributes.push(attribute);
+        let parsed = DispatchAttribute::read(tokens, captured.words());
+        let mut attribute = match parsed {
+            Ok(attribute) => attribute,
+            Err(error) => {
+                errors.push(error);
+                continue;
             }
-            Err(error) => errors.push(error),
+        };
+        // Traits listed after the attribute's own are told, and each is
+        // read as the attribute of its own it was meant to be.
+        let listed = match attribute.take_listed() {
+            Some((error, listed)) => {
+                errors.push(error);
+                listed
+            }
+            None => vec![],
+        };
+        for attribute in std::iter::once(attribute).chain(listed) {
+            if let Err(error) = attribute.check_path() {
+                errors.push(error);
+                continue;
+            }
+            errors.extend(attribute.stray_options(captured.words()));
+            attributes.push(attribute);
         }
     }
     // An option of a trait's impl written apart from the one trait the item
@@ -133,18 +147,22 @@ pub(crate) fn expand_subject(
     // the struct's attribute, or a partial impl block, which is not seen
     // from here, so a field's trait no attribute names is a block's. A
     // field names its trait as the home spells it. One that spells an
-    // attribute's trait another way is the target of nothing the attribute
-    // writes, which can be told, and is; the attribute's impl is then
-    // written for the field that was meant, so that the sentence stands
-    // alone.
+    // attribute's trait another way, or with a typo, is the target of
+    // nothing the attribute writes, which can be told, and is; the
+    // attribute's impl is then written for the field that was meant, so
+    // that the sentence stands alone.
     let mut respelt: Vec<(&Path, Subject)> = vec![];
     for home in &dispatched {
-        if let Some((field, path)) = entries.spelt_otherwise(home, &dispatched) {
+        if let Some((field, path, how)) = entries.spelt_otherwise(home, &dispatched) {
             let (on_field, on_struct) = (trait_key(path), trait_key(home));
-            errors.push(Error::new_spanned(
-                path,
-                format!("`{on_field}` on `{field}` and `{on_struct}` on the struct spell one trait's name two ways, so `{field}` is not the field `{on_struct}` is forwarded to; a field names a trait as the struct's attribute spells it"),
-            ));
+            let message = match how {
+                Respelt::Path => format!("`{on_field}` on `{field}` and `{on_struct}` on the struct spell one trait's name two ways, so `{field}` is not the field `{on_struct}` is forwarded to; a field names a trait as the struct's attribute spells it"),
+                Respelt::Typo => {
+                    let elsewhere = elsewhere(path);
+                    format!("`{on_field}` on `{field}` is not a trait the struct's attribute names, and `{on_struct}`, which it names, is on no field; did you mean `{on_struct}`? If `{on_field}` is a partial impl block's trait, write it {elsewhere} on the field and in the block's header")
+                }
+            };
+            errors.push(Error::new_spanned(path, message));
             respelt.push((*home, captured.naming(field, home)));
         }
     }

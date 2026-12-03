@@ -15,7 +15,7 @@ use crate::partial::read_item;
 use crate::protocol::{carrier_path, BlockInput, TraitRequest};
 use crate::site::Site;
 use crate::spelling;
-use crate::subject::{cfg_attributes, Entries, Subject};
+use crate::subject::{cfg_attributes, elsewhere, Entries, Respelt, Subject};
 use crate::words::Words;
 
 /// Hands a partial trait impl block to the trait's carrier macro, together
@@ -58,18 +58,28 @@ pub(crate) fn expand_partial(input: BlockInput, options: TraitOptions) -> Result
     // finds in the impl is labelled on the block.
     let site = trait_path.span();
     // A struct forwards the block's trait to the field that names it as the
-    // header spells it; a field that spells it another way is not that
-    // field, and the block would go to the bare one. It says so, and the
-    // impl is written for the field that was meant, so that the sentence
-    // stands alone.
+    // header spells it; a field that spells it another way, or with a
+    // typo, is not that field, and the block would go to the bare one. It
+    // says so, and the impl is written for the field that was meant, so
+    // that the sentence stands alone. A typo is told on the field's mark,
+    // where it was made.
     let attributes: Vec<&Path> = dispatched.iter().collect();
     let spelt_otherwise = subject.read().ok().and_then(|entries| {
-        let (field, path) = entries.spelt_otherwise(trait_path, &attributes)?;
+        let (field, path, how) = entries.spelt_otherwise(trait_path, &attributes)?;
         let on_field = trait_key(path);
-        let sentence = Error::new_spanned(
-            trait_path,
-            format!("`{on_field}` on `{field}` and `{trait_name}` here spell one trait's name two ways, so `{field}` is not the field this block is forwarded to; a field names a trait as the block's header spells it"),
-        );
+        let sentence = match how {
+            Respelt::Path => Error::new_spanned(
+                trait_path,
+                format!("`{on_field}` on `{field}` and `{trait_name}` here spell one trait's name two ways, so `{field}` is not the field this block is forwarded to; a field names a trait as the block's header spells it"),
+            ),
+            Respelt::Typo => {
+                let elsewhere = elsewhere(path);
+                Error::new_spanned(
+                    path,
+                    format!("`{on_field}` on `{field}` is not a trait the struct's attribute names, and `{trait_name}`, which a partial impl block implements, is on no field; did you mean `{trait_name}`? If `{on_field}` is another partial impl block's trait, write it {elsewhere} on the field and in that block's header"),
+                )
+            }
+        };
         Some((subject.naming(field, trait_path), sentence.to_compile_error()))
     });
     let (subject, spelt_otherwise) = match spelt_otherwise {

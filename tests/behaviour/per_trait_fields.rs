@@ -483,3 +483,54 @@ mod rooted_paths {
         }
     }
 }
+
+/// A partial block's trait whose name is a typo away from a trait the
+/// bare field takes, `Decoder` beside `Encoder`, is written with a path in
+/// front on the field and in the block's header, so it is not taken for a
+/// typo of it (`tests/ui/block_trait_a_typo_from_the_bare_fields.rs`).
+mod a_name_a_typo_away {
+    #[whichever::dispatchable]
+    pub trait Encoder {
+        fn encode(&self) -> &'static str;
+    }
+
+    #[whichever::dispatchable]
+    pub trait Decoder {
+        fn decode(&self) -> &'static str;
+    }
+
+    pub struct Reading;
+    pub struct Writing;
+
+    impl Decoder for Reading {
+        fn decode(&self) -> &'static str {
+            "reading"
+        }
+    }
+
+    impl Encoder for Writing {
+        fn encode(&self) -> &'static str {
+            "writing"
+        }
+    }
+
+    #[whichever::dispatch(Encoder)]
+    pub struct Env<R> {
+        #[dispatch(self::Decoder)]
+        pub reading: R,
+        #[dispatch]
+        pub writing: Writing,
+    }
+
+    #[whichever::dispatch]
+    impl<R: Decoder> self::Decoder for Env<R> {}
+
+    #[test]
+    fn each_trait_reaches_its_own_field() {
+        let env = Env {
+            reading: Reading,
+            writing: Writing,
+        };
+        assert_eq!((env.encode(), env.decode()), ("writing", "reading"));
+    }
+}

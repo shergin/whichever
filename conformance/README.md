@@ -180,6 +180,16 @@ field, generics, whose arguments the field would repeat, and the
 conversions stay the plain struct's. A route keyed by another field, and a
 trait spelled with and without its generic arguments, are `tests/ui`'s.
 
+The `s0` value `struct-trait-typo` is that struct whose field names the
+trait with a typo, `#[dispatch(Prob)]`, where the home spells `Probe`: the
+home finds no field of its spelling and a field's trait one edit from it
+that the struct's attribute does not name, and asks on the field's mark
+whether `Probe` was meant, at either home. The impl is written for the
+field, as for `struct-trait-spelt`, so the probe through the trait
+resolves (`docs/decisions/a-typo-in-a-fields-trait-is-a-sentence.md`). A
+block's trait one edit from the bare field's, the limit, and its way
+around, `self::` in front, are `tests/ui`'s and the behaviour tests'.
+
 The `s0` value `struct-unmarked` is that struct with no mark at all, `E {
 label: u64, held: P0 }`: several fields and none marked, so the attribute
 cannot tell which is meant, and the struct's sentence on its name is the

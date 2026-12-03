@@ -96,6 +96,7 @@ pub mod glossary {}
 /// [routes]: crate#reaching-the-target-pointers-fields-and-methods
 /// [structs]: crate#forwarding-from-a-struct-field
 /// [structs-cannot-be-asked]: crate#forwarding-from-a-struct-field
+/// [structs-own-header]: crate#forwarding-from-a-struct-field
 /// [structs-some-builds]: crate#forwarding-from-a-struct-field
 /// [routes-mutable-borrow]: crate#where-you-write-a-route
 /// [what-is-generated]: crate#what-is-generated

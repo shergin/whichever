@@ -473,8 +473,10 @@
 //!
 //! ## Several traits on one enum
 //!
-//! Repeat the attribute, one trait per attribute. A supertrait is one more
-//! attribute:
+//! Repeat the attribute, one trait per attribute, since the options after a
+//! trait are that trait's; a list,
+//! `#[whichever::dispatch(Shape, Drawable)]`, gives an error that says so.
+//! A supertrait is one more attribute:
 //!
 //! ```
 //! #[whichever::dispatchable]
@@ -1467,8 +1469,9 @@
 //! `impl<F, ..> Encoder<F> for ..`. So two instantiations of one generic
 //! trait, or two traits of one name from two modules, can go to two fields.
 //! One name spelled two ways, `Catalog` on the field and `traits::Catalog`
-//! at the home, gives an error. The impl is still written for that field,
-//! so this error is the only one.
+//! at the home, gives an error, and so does a typo of a home's trait that
+//! no field lists, `YoutubeUrAlg` for `YoutubeUrlAlg`. The impl is still
+//! written for that field, so this error is the only one.
 //!
 //! **Wrap some methods, forward the rest.** A struct that wraps a few
 //! methods, with a retry or a check before the call, writes them in a
@@ -1676,6 +1679,11 @@
 //!
 //! ### The enum and its variants
 //!
+//! - **An attribute names one trait**, on an enum or a struct, since the
+//!   options after a trait are that trait's. A list,
+//!   `#[whichever::dispatch(Shape, Drawable)]`, gives an error on
+//!   `Drawable` that says to give it an attribute of its own; each listed
+//!   trait still gets its impl.
 //! - **Every variant a trait is forwarded to holds exactly one unnamed
 //!   field, `Name(Payload)`, or marks the field to forward to with
 //!   `#[dispatch]`.** The arm needs one value to call the method on. The
@@ -1801,6 +1809,13 @@
 //!   `Catalog` and `traits::Catalog` or `Encoder` and `Encoder<F>`, is an
 //!   error. Spell it as the home does, or import one of two traits of one
 //!   name under another name.
+//! - **A field's trait a typo away from a home's trait that no field lists
+//!   is taken for a typo**, `YoutubeUrAlg` for `YoutubeUrlAlg`: one edit
+//!   away on the same path, or two between names of five letters or more.
+//!   The error asks whether the home's trait was meant. A partial block's
+//!   trait that close to a trait the bare field takes, `Decoder` beside
+//!   `Encoder`, gets it too: write it with a path in front, `self::Decoder`,
+//!   on the field and in the block's header.
 //! - **A payload that is an associated type of a type parameter,
 //!   `Out(S::Out)`, gets no `From` and no `TryFrom`.** It may be any type,
 //!   the enum included, so the impls would overlap the ones `core` writes

@@ -2,7 +2,7 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{quote_spanned, ToTokens};
 use syn::spanned::Spanned;
-use syn::{parse_quote_spanned, Error, Generics, Ident, Path, Result};
+use syn::{parse_quote_spanned, Error, Generics, Ident, Path, Result, Token};
 
 use crate::agreement::Agreement;
 use crate::combined;
@@ -315,8 +315,15 @@ impl Impl<'_> {
     }
 }
 
-/// Returns `generics` with `Param: Trait` added for every target whose
-/// payload is the type parameter `Param` of `declared`, each bound once.
+/// Returns `generics` with `Trait` added to the bounds of every type
+/// parameter of `declared` that a target's payload is, each bound once.
+/// The bound is written on the parameter, ahead of the subject's own
+/// bounds, and not in a `where` clause: rustc's help for a bound the impl
+/// lacks then lands on the subject's declaration, after the parameter,
+/// after its last bound or in its own `where` clause, which every impl the
+/// attribute writes copies, so following it is the fix. A `where` clause
+/// the impl wrote would draw the help to its own end, which the user
+/// cannot edit, and at the call site, which is the trait's attribute.
 fn with_payload_bounds(
     generics: &Generics,
     variants: &[Target],
@@ -333,11 +340,17 @@ fn with_payload_bounds(
             continue;
         }
         bounded.push(parameter);
+        let Some(declaration) = generics
+            .type_params_mut()
+            .find(|declaration| declaration.ident == *parameter)
+        else {
+            continue;
+        };
         let span = at(parameter.span());
-        generics
-            .make_where_clause()
-            .predicates
-            .push(parse_quote_spanned!(span => #parameter: #trait_path));
+        declaration.colon_token.get_or_insert(Token![:](span));
+        declaration
+            .bounds
+            .insert(0, parse_quote_spanned!(span => #trait_path));
     }
     generics
 }

@@ -529,7 +529,9 @@ fn no_field_marked(cell: &Cell) -> Option<Verdict> {
 /// field of its spelling, beside a field that names it with more or fewer
 /// path segments [..] is one sentence", at the home; and "a method of a
 /// partial block that names another field than the trait's is told where
-/// the trait goes" (a-fields-trait-may-be-a-partial-blocks.md).
+/// the trait goes" (a-fields-trait-may-be-a-partial-blocks.md). A field
+/// that names the trait with a typo, beside the bare label, is asked about
+/// on its mark at either home (a-typo-in-a-fields-trait-is-a-sentence.md).
 ///
 /// The label is a `u64`, which implements nothing, so a trait sent to it
 /// is rustc's error, and every other trait would go to it: the second
@@ -555,7 +557,9 @@ fn field_trait(cell: &Cell) -> Option<Verdict> {
     if !alone {
         return Some(Verdict::NonCanonical);
     }
-    let named = cell.s0.spells_trait_otherwise() || path.form == PathForm::First;
+    let named = cell.s0.spells_trait_otherwise()
+        || cell.s0.misspells_trait()
+        || path.form == PathForm::First;
     if !named {
         return None;
     }
@@ -570,6 +574,18 @@ fn field_trait(cell: &Cell) -> Option<Verdict> {
     };
     if *cell != neutral {
         return Some(Verdict::NonCanonical);
+    }
+    // A typo is told on the field's mark, whichever home finds it.
+    if cell.s0.misspells_trait() {
+        let limit = match (path.site, cell.path) {
+            (PathSite::Attribute, _) => Limit::FieldTraitTypo,
+            (PathSite::Block, Path::Block) => Limit::BlockTraitTypo,
+            _ => return Some(Verdict::NonCanonical),
+        };
+        return Some(Verdict::Limit(vec![Expected {
+            limit,
+            anchor: Anchor::Variant(0),
+        }]));
     }
     let expected = match (cell.s0.spells_trait_otherwise(), path.site) {
         (true, PathSite::Attribute) => Expected {

@@ -1,0 +1,23 @@
+error[E0277]: the trait bound `Syntax: Sorts` is not satisfied
+  --> tests/ui/struct_bound_help_on_the_struct.rs:18:12
+   |
+18 | pub struct Env<Syntax, Books> {
+   |            ^^^^^^^^^^^^^^^^^^ the trait `Sorts` is not implemented for `Syntax`
+   |
+note: required for `Env<Syntax, Books>` to implement `Sorts`
+  --> tests/ui/struct_bound_help_on_the_struct.rs:16:23
+   |
+16 | #[whichever::dispatch(Sorts)]
+   |                       ^^^^^ unsatisfied trait bound introduced here
+17 | #[whichever::dispatch(Catalog)]
+18 | pub struct Env<Syntax, Books> {
+   |            ^^^^^^^^^^^^^^^^^^
+note: required by a bound in `Catalog`
+  --> tests/ui/struct_bound_help_on_the_struct.rs:12:20
+   |
+12 | pub trait Catalog: Sorts {
+   |                    ^^^^^ required by this bound in `Catalog`
+help: consider restricting type parameter `Syntax` with trait `Sorts`
+   |
+18 | pub struct Env<Syntax: Sorts, Books> {
+   |                      +++++++
