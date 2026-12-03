@@ -1,0 +1,16 @@
+file: macros/src/implement.rs
+breaks: rustc's help for a bound a struct's impl lacks lands on the struct's declaration, which the impl copies, and not at the trait's attribute, as `macros/ARCHITECTURE.md` 3.8 and `docs/troubleshooting.md` say.
+expect: survives
+reason: The matrix judges a diagnostic by its primary span, and rustc's help for a missing bound is a child of it, which no check reads; a check of where a help's suggestion lands, over a struct whose supertrait goes to another field, would reach it.
+
+find:
+        declaration.colon_token.get_or_insert(Token![:](span));
+        declaration
+            .bounds
+            .insert(0, parse_quote_spanned!(span => #trait_path));
+replace:
+        let _ = declaration;
+        generics
+            .make_where_clause()
+            .predicates
+            .push(parse_quote_spanned!(span => #parameter: #trait_path));

@@ -5,6 +5,18 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- rustc's help for a bound that a dispatch struct's impl lacks now lands
+  on the struct's declaration, `pub struct Env<Syntax: Sorts, Books>`.
+  Following it is the fix, since every impl the attribute writes copies
+  the struct's bounds. The usual case is a trait whose supertrait goes to
+  another field. The help used to land at the trait's
+  `#[whichever::dispatchable]`, in the trait's crate, as
+  `#[whichever::dispatchable], Syntax: Sorts`. The bound the impl writes
+  for a payload that is a type parameter now sits on the parameter,
+  `impl<T: Shape> Shape for Wrapper<T>`, where it used to be a `where T:
+  Shape` clause, as three expansion goldens show. `docs/troubleshooting.md`
+  and `docs/structs.md` say what to write. One snapshot is new, and none
+  changed.
 - A method of an inherent block marked `#[dispatch(*)]` whose body is not
   one `match self` gets its error alone. Its body was compiled as written,
   so a body with a check before a `match self` that names only the

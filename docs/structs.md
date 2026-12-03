@@ -128,6 +128,13 @@ Notice that the struct's attribute lists only `Named`, and leaves
 `Catalog` out: the block is the impl of `Catalog`. The `Sorts` impl is
 written by hand, because `Catalog` needs it as a supertrait.
 
+When the struct's attribute forwards the supertrait as well, to another
+field, the impl of `Catalog` needs that field's bound, `S: Sorts`, which
+it does not write: it bounds only the field it forwards to. rustc's help
+shows the bound on the struct's declaration, `pub struct Env<S: Sorts, C,
+N>`. Write it there: every impl the attribute writes copies the struct's
+bounds. Or keep it off the struct with a block whose header writes it.
+
 - **A generic trait.** The block writes the trait's parameter, as in
   `impl<F, E: Encoder<F>, N> Encoder<F> for Env<E, N> {}`, and the field
   lists the trait the way the header spells it: `#[dispatch(Encoder<F>)]`.

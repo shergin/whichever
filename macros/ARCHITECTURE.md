@@ -808,6 +808,15 @@ the unit test in `spans.rs` holds the rest: it reads those modules and
 names a bare `quote!` or `parse_quote!`, which writes at the call site,
 inside `implement!` the trait's attribute, and an identifier or a lifetime
 built at `Span::mixed_site()` or `Span::call_site()` without a location.
+The automatic bound, `T: Trait` for a payload that is the subject's type
+parameter `T`, is written on the parameter, ahead of the subject's own
+bounds (`with_payload_bounds`), and not in a `where` clause: rustc's help
+for a bound the impl lacks is written after the parameter, after its last
+bound that the user wrote, or at the end of the `where` clause, and a
+clause the impl wrote would hold it, at the call site or at a token the
+user cannot edit. On the parameter, the help lands on the subject's
+declaration, which every impl the attribute writes copies, so following
+it is the fix.
 
 ## 4. Plan
 
@@ -1580,6 +1589,30 @@ pinned over the attribute and a silent block, whose probe through the trait
 resolves; the mutant `struct-without-marked-field-withholds-impl` withholds
 the impl again, and its witness `s0=struct-unmarked s1=none` diverges with
 the probe's E0277.
+
+### Stage 31: rustc's help for a bound lands on the subject
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`. A struct whose trait's supertrait goes to another field needs
+that field's bound, which the automatic bound does not write, and rustc's
+help for it was written at the end of the impl's generated `where`
+clause, whose `where` token `make_where_clause` built at the call site,
+the trait's `#[dispatchable]`: in the trait's crate, as
+`#[whichever::dispatchable], Syntax: Sorts`. Locating that token at the
+subject moved the help into the struct's file but left it unreadable,
+`pub struct Env, Syntax: Sorts<Syntax, Books>`. `with_payload_bounds`
+now writes the bound on the parameter, ahead of its own bounds, so the
+help reads `pub struct Env<Syntax: Sorts, Books>`, or `Syntax: Clone +
+Sorts` after a bound the user wrote on the parameter or in the struct's
+own `where` clause (3.8). The goldens `generic_payloads`,
+`newtype` and `restated_enum` moved, each `where` clause of automatic
+bounds becoming bounds on the parameters; the compile-fail case
+`struct_bound_help_on_the_struct` is new, and no snapshot moved. The
+mutant `payload-bound-in-a-where-clause` writes the `where` clause again
+and is expected to survive: the matrix judges a diagnostic by its
+primary span, which is the same either way, and reads no help. No line
+of `conformance/known.tsv` is added or deleted. No build that compiled
+changes meaning.
 
 ## 5. Invariants every stage keeps
 
