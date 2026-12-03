@@ -465,6 +465,29 @@ A bare `#[dispatch]` on a pointer is right where the pointer implements
 the trait itself, as `Box<dyn Iterator>` does, so it is not refused. See
 [Limits][limits-structs].
 
+### "is not a trait the struct's attribute names [..] did you mean"
+
+```text
+error: `YoutubeUrAlg` on `youtube` is not a trait the struct's attribute names, and `YoutubeUrlAlg`, which it names, is on no field; did you mean `YoutubeUrlAlg`? If `YoutubeUrAlg` is a partial impl block's trait, write it with a path, `self::YoutubeUrAlg`, on the field and in the block's header
+```
+
+It points at the trait on the field. On a field whose trait is a partial
+impl block's, it says "which a partial impl block implements".
+
+**What it means.** A field lists the traits it is the target of. No
+field lists `YoutubeUrlAlg`, and this field lists a name one edit away
+from it that the struct's attribute does not name. So it looks like a
+typo, and without it `YoutubeUrlAlg` would quietly go to the bare field.
+The impl is still written for this field, so this error is the only one.
+
+**The fix.** If it is a typo, correct it: `#[dispatch(YoutubeUrlAlg)]`.
+If the field's trait really is another trait, implemented by a partial
+impl block, the struct cannot tell it from a typo, since it does not see
+its blocks. Write that trait with a path in front, on the field and in
+the block's header: `#[dispatch(self::Decoder)]` and
+`impl self::Decoder for Env {}`. See
+[Structs][limits-structs].
+
 ### "the trait bound `Syntax: Sorts` is not satisfied" at the struct
 
 ```text

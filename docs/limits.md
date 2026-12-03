@@ -468,6 +468,19 @@ of its fields. See [structs.md](structs.md).
 - **Two different traits with the same name look like one.** A `Named`
   and a `wire::Named` are taken for one name spelled two ways. Import one
   of them under another name to tell them apart.
+- **A field's trait a typo away from a home's is taken for a typo.** A
+  home whose trait no field lists, next to a field that lists a trait the
+  struct's attribute does not name, on the same path and one edit away,
+  or two between names of five letters or more, as `YoutubeUrAlg` for
+  `YoutubeUrlAlg`, gets an error on the field that asks whether the
+  home's trait was meant. Without it the home's trait would quietly go to
+  the bare field. The impl is still written for that field, so you get
+  no follow-on errors. The struct does not see its partial impl blocks,
+  so a block's trait that close to a trait the bare field takes, as
+  `Decoder` beside `Encoder`, is taken for a typo too. Write the block's
+  trait with a path in front, `self::Decoder`, on the field and in the
+  block's header. A struct of one field is not asked, since its field
+  takes every trait.
 - **A method without a receiver is the field type's only where the struct
   names that type**: the one field or the marked one, directly or through
   `deref`. These are left as on an enum:
@@ -487,9 +500,10 @@ of its fields. See [structs.md](structs.md).
 - **A struct takes no conversion options.** `from`, `try_from` and
   `into` are options of an enum; a struct gets no conversions, so they
   are an error on it.
-- No error: a field's mark for a trait that no home implements. The
-  struct does not see its impl blocks, so it cannot tell. The trait's
-  first use says that the impl is missing.
+- No error: a field's mark for a trait that no home implements, unless
+  it is a typo of a home's trait, as above. The struct does not see its
+  impl blocks, so it cannot tell. The trait's first use says that the
+  impl is missing.
 
 ## Conversions
 

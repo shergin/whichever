@@ -12,8 +12,8 @@ use syn::{
 };
 
 use crate::options::{
-    is_dispatch_attribute, recover_conditional_marks, trait_key, Carries, Position, TargetOptions,
-    TryFromForms,
+    closest, is_dispatch_attribute, recover_conditional_marks, trait_key, Carries, Position,
+    TargetOptions, TryFromForms,
 };
 use crate::route::Route;
 use crate::shape::{bare_ident, is_self, pointee, Access, Pointer};
@@ -227,6 +227,16 @@ pub(crate) struct Entries<'a> {
     /// What each field of a struct is marked with, in the fields' order,
     /// until one field is chosen for a trait; nothing on an enum.
     marks: Option<Vec<Marks>>,
+}
+
+/// How a field's trait spells the trait of a home another way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Respelt {
+    /// The one name with more or fewer path segments in front, or with or
+    /// without its generic arguments.
+    Path,
+    /// The same path in front of a name within a typo of the home's.
+    Typo,
 }
 
 /// What a struct's field is marked with.
@@ -471,30 +481,46 @@ impl<'a> Entries<'a> {
     }
 
     /// Returns the field that names the trait of `home` in another
-    /// spelling, with the trait as the field spells it. A trait is forwarded
-    /// to the field that names it as its impl's home spells it, the
-    /// struct's attribute or a partial impl block's header, and a macro
+    /// spelling, with the trait as the field spells it and how. A trait is
+    /// forwarded to the field that names it as its impl's home spells it,
+    /// the struct's attribute or a partial impl block's header, and a macro
     /// cannot resolve names, so another spelling is another trait: the home
     /// finds no field and the field's mark is the target of nothing. That
     /// is undecidable in general, a field's trait the struct's attributes
     /// do not name being a partial block's, which the struct does not see;
-    /// what can be told is one name spelled two ways. `dispatched` are the
-    /// traits the struct's own attributes name, whose fields are spoken
-    /// for.
+    /// what can be told is one name spelled two ways, and a name within a
+    /// typo of the home's on the same path, where the struct has another
+    /// field the trait would go to instead. `dispatched` are the traits the
+    /// struct's own attributes name, whose fields are spoken for.
     pub(crate) fn spelt_otherwise(
         &self,
         home: &Path,
         dispatched: &[&Path],
-    ) -> Option<(&Ident, &Path)> {
+    ) -> Option<(&Ident, &Path, Respelt)> {
         let traits = self.field_traits();
         let key = trait_key(home);
         if traits.iter().any(|(_, path)| trait_key(path) == key) {
             return None;
         }
-        traits.into_iter().find(|(_, path)| {
+        let unclaimed = |path: &Path| {
             let spelled = trait_key(path);
-            !dispatched.iter().any(|known| trait_key(known) == spelled) && same_name(path, home)
-        })
+            !dispatched.iter().any(|known| trait_key(known) == spelled)
+        };
+        if let Some((field, path)) = traits
+            .iter()
+            .find(|(_, path)| unclaimed(path) && same_name(path, home))
+        {
+            return Some((field, path, Respelt::Path));
+        }
+        // The one field of a struct takes every trait, so a typo on it
+        // sends nothing elsewhere.
+        if self.entries.len() < 2 {
+            return None;
+        }
+        traits
+            .into_iter()
+            .find(|(_, path)| unclaimed(path) && misspelt(path, home))
+            .map(|(field, path)| (field, path, Respelt::Typo))
     }
 
     /// Returns the field the trait is forwarded to when `name` is another
@@ -1203,6 +1229,55 @@ fn same_name(one: &Path, other: &Path) -> bool {
     }
 }
 
+/// Returns how a sentence says to write `path` so that it is not taken for
+/// a typo: with `self::` in front, or for a path that starts at the root,
+/// `crate`, `self` or `super`, with another path in front.
+pub(crate) fn elsewhere(path: &Path) -> String {
+    let first = &path.segments[0].ident;
+    let rooted =
+        path.leading_colon.is_some() || first == "crate" || first == "self" || first == "super";
+    match rooted {
+        true => String::from("with another path in front"),
+        false => format!("with a path, `self::{}`,", spelling::spelled(path)),
+    }
+}
+
+/// Returns whether `one` names the trait `other` names with a typo in its
+/// name: the same segments in front, the same generic arguments or none on
+/// one side, as `same_name` reads them, and a last name `closest` takes
+/// for the other's, one edit away, or two between names of five letters or
+/// more. A path in front that the two do not share is how a trait of a
+/// partial block whose name is that close to another is told apart.
+fn misspelt(one: &Path, other: &Path) -> bool {
+    let (Some(one_last), Some(other_last)) = (one.segments.last(), other.segments.last()) else {
+        return false;
+    };
+    if one_last.ident == other_last.ident {
+        return false;
+    }
+    let front = |path: &Path| -> (bool, Vec<String>) {
+        let count = path.segments.len() - 1;
+        let segments = path.segments.iter().take(count);
+        (
+            path.leading_colon.is_some(),
+            segments.map(spelling::spelled).collect(),
+        )
+    };
+    if front(one) != front(other) {
+        return false;
+    }
+    let arguments = |last: &syn::PathSegment| {
+        (!last.arguments.is_none()).then(|| spelling::spelled(&last.arguments))
+    };
+    if let (Some(one), Some(other)) = (arguments(one_last), arguments(other_last)) {
+        if one != other {
+            return false;
+        }
+    }
+    let wanted = other_last.ident.to_string();
+    closest(&one_last.ident.to_string(), [wanted.as_str()]).is_some()
+}
+
 pub(crate) fn cfg_attributes(attributes: &[Attribute]) -> Vec<Attribute> {
     attributes
         .iter()
@@ -1460,7 +1535,8 @@ mod tests {
         let found = |home: Path, dispatched: &[&Path]| {
             entries
                 .spelt_otherwise(&home, dispatched)
-                .map(|(field, path)| format!("{field}: {}", path.to_token_stream()))
+                .filter(|(_, _, how)| *how == Respelt::Path)
+                .map(|(field, path, _)| format!("{field}: {}", path.to_token_stream()))
         };
         assert_eq!(
             found(parse_quote!(traits::Catalog), &[]),
@@ -1496,6 +1572,123 @@ mod tests {
             .unwrap()
             .spelt_otherwise(&parse_quote!(Shape), &[])
             .is_none());
+    }
+
+    #[test]
+    fn a_home_finds_the_field_that_names_its_trait_with_a_typo() {
+        let subject: Subject = parse_quote! {
+            struct Env {
+                #[dispatch(YoutubeUrAlg)]
+                youtube: Youtube,
+                #[dispatch(algs::Catalg)]
+                catalog: Books,
+                #[dispatch(self::Decoder)]
+                codec: Codec,
+                #[dispatch(Encodr<Json>)]
+                json: Json,
+                #[dispatch]
+                manager: State,
+            }
+        };
+        let entries = subject.read().unwrap();
+        let found = |home: Path, dispatched: &[&Path]| {
+            entries
+                .spelt_otherwise(&home, dispatched)
+                .map(|(field, path, how)| format!("{field}: {} {how:?}", path.to_token_stream()))
+        };
+        assert_eq!(
+            found(parse_quote!(YoutubeUrlAlg), &[]),
+            Some("youtube: YoutubeUrAlg Typo".to_owned())
+        );
+        assert_eq!(
+            found(parse_quote!(algs::Catalog), &[]),
+            Some("catalog: algs :: Catalg Typo".to_owned()),
+            "the same path in front"
+        );
+        assert_eq!(
+            found(parse_quote!(Catalog), &[]),
+            None,
+            "another path in front is another trait"
+        );
+        assert_eq!(
+            found(parse_quote!(Encoder), &[]),
+            Some("json: Encodr < Json > Typo".to_owned()),
+            "arguments on one side only, as `same_name` takes them"
+        );
+        assert_eq!(found(parse_quote!(Encoder<Xml>), &[]), None);
+        assert_eq!(
+            found(parse_quote!(Decoder), &[]),
+            Some("codec: self :: Decoder Path".to_owned()),
+            "one name with a path in front is spelled two ways, not misspelt"
+        );
+        // A block's trait one edit from the bare field's, written with a
+        // path in front on the field and in the block's header, is told
+        // apart from a typo.
+        let written_elsewhere: Subject = parse_quote! {
+            struct Env {
+                #[dispatch(self::Decoder)]
+                codec: Codec,
+                #[dispatch]
+                inner: Codec,
+            }
+        };
+        let entries = written_elsewhere.read().unwrap();
+        assert!(entries
+            .spelt_otherwise(&parse_quote!(Encoder), &[])
+            .is_none());
+        let unwritten: Subject = parse_quote! {
+            struct Env {
+                #[dispatch(Decoder)]
+                codec: Codec,
+                #[dispatch]
+                inner: Codec,
+            }
+        };
+        let entries = unwritten.read().unwrap();
+        assert!(
+            entries
+                .spelt_otherwise(&parse_quote!(Encoder), &[])
+                .is_some(),
+            "without the path it is taken for a typo, the limit"
+        );
+        let typo: Path = parse_quote!(YoutubeUrAlg);
+        assert_eq!(
+            found(parse_quote!(YoutubeUrlAlg), &[&typo]),
+            None,
+            "a field's trait an attribute names is that attribute's"
+        );
+        assert_eq!(found(parse_quote!(Unrelated), &[]), None);
+        let one_field: Subject = parse_quote! {
+            struct Wrapper(#[dispatch(Decoder)] Codec);
+        };
+        assert!(
+            one_field
+                .read()
+                .unwrap()
+                .spelt_otherwise(&parse_quote!(Encoder), &[])
+                .is_none(),
+            "the one field takes every trait, so a typo on it sends nothing elsewhere"
+        );
+    }
+
+    #[test]
+    fn a_typo_is_written_elsewhere_with_another_path_in_front() {
+        assert_eq!(
+            elsewhere(&parse_quote!(Decoder)),
+            "with a path, `self::Decoder`,"
+        );
+        assert_eq!(
+            elsewhere(&parse_quote!(codec::Decoder<Json>)),
+            "with a path, `self::codec::Decoder<Json>`,"
+        );
+        assert_eq!(
+            elsewhere(&parse_quote!(crate::Decoder)),
+            "with another path in front"
+        );
+        assert_eq!(
+            elsewhere(&parse_quote!(::codec::Decoder)),
+            "with another path in front"
+        );
     }
 
     #[test]

@@ -5,6 +5,23 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A dispatch struct's field that names a trait a typo away from one the
+  struct's attribute or a partial impl block implements, where no field
+  names that trait, now gets an error on the field: "`YoutubeUrAlg` on
+  `youtube` is not a trait the struct's attribute names, and
+  `YoutubeUrlAlg`, which it names, is on no field; did you mean
+  `YoutubeUrlAlg`?". The typo used to compile, the trait went quietly to
+  the bare field, and the first error was at a use. The impl is still
+  written for the field that was meant, so the error is the only one. A
+  typo is one edit on the same path, or two between names of five letters
+  or more, and a struct of one field is not asked. This is a new limit:
+  a partial block's trait that close to a trait the bare field takes,
+  `Decoder` beside `Encoder`, is taken for a typo too. Write it with a
+  path in front, `self::Decoder`, on the field and in the block's header,
+  as the error says. The decision record "A typo in a field's trait is a
+  sentence" completes "A field's trait may be a partial block's", and
+  `docs/limits.md`, `docs/structs.md`, `docs/troubleshooting.md` and the
+  crate docs say so. Three snapshots are new, and none changed.
 - Several traits in one attribute,
   `#[whichever::dispatch(Shape, Drawable)]`, as `enum_dispatch` and other
   crates write them, get one error: "an attribute names one trait, and

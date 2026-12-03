@@ -7,7 +7,10 @@ and not on the struct. Serves rule 3 of the [vision](../vision.md), what
 earns a shape: two things that exist compose. Reopen if a surveyed project
 loses a field's mark to a spelling the sentence below does not catch, or if
 rustc lets one expansion see another, which would bring the old sentence
-back.
+back. Completed on 2026-12-03 by
+[A typo in a field's trait is a sentence](a-typo-in-a-fields-trait-is-a-sentence.md),
+after rsynko lost a mark to a typo, which supersedes one clause: a field's
+mark a typo away from a home's trait that no field names is a sentence.
 
 ## Context
 

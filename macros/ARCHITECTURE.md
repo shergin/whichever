@@ -681,8 +681,13 @@ expansions, so a trait a field names that the attribute does not is taken
 for a block's, and the trait's first use says when the impl is missing.
 What can be told from one expansion is: one name spelled two ways, reported
 at the struct's attribute on the field's mark (`expand_subject`) and at a
-partial block on its trait path (`expand_partial`), through
-`Entries::spelt_otherwise`. The home then hands the struct on with that
+partial block on its trait path (`expand_partial`), and, on a struct of
+more than one field, a name a typo away from the home's on the same path
+(`misspelt`, through `options::closest`), reported on the field's mark at
+either home; both through `Entries::spelt_otherwise`, which says which
+(`Respelt`). A block's trait that close to a trait the bare field takes is
+taken for a typo, the limit; the sentence names the way around, the path
+in front, `self::`, that a typo does not have (`elsewhere`). The home then hands the struct on with that
 field naming the trait as the home spells it (`Subject::naming`), so the
 impl is written for the field that was meant and the calls around it
 resolve: the sentence stands alone, with no rustc error on a bare field
@@ -1639,6 +1644,40 @@ trait; no snapshot and no golden moved. The mutant
 expected to survive: the model writes no attribute that lists a second
 trait. No line of `conformance/known.tsv` is added or deleted. A build
 that compiled reads as it did.
+
+### Stage 33: a typo in a field's trait
+
+Status: landed on 2026-12-03, unreleased, on the branch
+`struct-diagnostics`, with the record "A typo in a field's trait is a
+sentence", which completes "A field's trait may be a partial block's".
+A field's mark a typo away from a trait the struct's attribute names, and
+no field names, was taken for a partial block's trait and not reported, so
+the home's trait went to the bare field and the first error was at a use.
+`Entries::spelt_otherwise` in `subject.rs` now returns how the field spells
+the home's trait, `Respelt::Path` as before or `Respelt::Typo`: a trait the
+attributes do not name, on a struct of more than one field, with the same
+path in front, generic arguments as `same_name` takes them, and a last
+name `closest` takes for the home's (`misspelt`). `expand_subject` and
+`expand_partial` write the typo's sentence on the field's mark, naming the
+way around for a block's trait that close, `elsewhere`, and hand the
+struct on named as meant, as for a path, so the sentence stands alone. The
+unit tests `a_home_finds_the_field_that_names_its_trait_with_a_typo` and
+`a_typo_is_written_elsewhere_with_another_path_in_front` pin the reading
+and the way around. The compile-fail cases
+`struct_trait_misspelt_on_a_field`, `block_trait_misspelt_on_a_field`
+and, for the limit, `block_trait_a_typo_from_the_bare_fields` are new; the
+behaviour test `per_trait_fields` runs the way around. No snapshot and no
+golden moved. The conformance matrix gains the `s0` value
+`struct-trait-typo`, a field marked `Prob` where the home spells `Probe`,
+in the zone `field-traits`, with the limits `field-trait-typo` and
+`block-trait-typo` on the field's mark; `census.txt` was blessed, the
+array redrawn. The mutants `field-trait-typo-unreported` and
+`block-trait-typo-unreported` drop the sentence at each home, and their
+witnesses `s0=struct-trait-typo s1=none` and `s0=struct-trait-typo s1=none
+path=block` diverge with the probe's E0277 on the bare `u64`. No line of
+`conformance/known.tsv` is added or deleted. A build that compiled with a
+field's trait a typo from a home's trait that no field names, the limit
+included, no longer compiles, and says why.
 
 ## 5. Invariants every stage keeps
 

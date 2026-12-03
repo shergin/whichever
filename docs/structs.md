@@ -191,9 +191,59 @@ block.
 The impl is still written for the field that was meant. So this error is
 the only one you see, and the calls of the trait's methods compile.
 
-A field's mark that no home claims is not an error. It forwards nothing,
-and nothing says so, because the struct does not see its blocks. The
-first use of the trait then tells you that the impl is missing.
+## Spelling: a typo
+
+Here the field's trait is one letter short of the attribute's:
+
+```rust
+#[whichever::dispatch(YoutubeUrlAlg)]
+#[whichever::dispatch(Managed)]
+struct Env {
+    #[dispatch(YoutubeUrAlg)]
+    youtube: Youtube,
+    #[dispatch]
+    manager: Manager,
+}
+```
+
+You get an error on the field:
+
+```text
+error: `YoutubeUrAlg` on `youtube` is not a trait the struct's attribute names, and `YoutubeUrlAlg`, which it names, is on no field; did you mean `YoutubeUrlAlg`? If `YoutubeUrAlg` is a partial impl block's trait, write it with a path, `self::YoutubeUrAlg`, on the field and in the block's header
+```
+
+Without it, `YoutubeUrlAlg` would quietly go to the bare field, `manager`.
+You get it when the home's trait is on no field, and a field lists a
+trait that the struct's attribute does not name, on the same path, one
+edit away, or two between names of five letters or more. You get it at
+either home: a block whose trait is `Catalog` asks the same of a field
+that lists `Catalg`. The impl is still written for the field that was
+meant, so this error is the only one you see. A struct of one field is
+not asked, since its field takes every trait.
+
+The struct does not see its blocks, so it cannot tell a typo from a
+block's trait that happens to be that close. `Decoder` on a field, for a
+block, beside an attribute whose `Encoder` goes to the bare field, gets
+the error too. Write the block's trait with a path in front, on the field
+and in the block's header, and it is told apart:
+
+```rust
+#[whichever::dispatch(Encoder)]
+pub struct Env<R> {
+    #[dispatch(self::Decoder)]
+    reading: R,
+    #[dispatch]
+    writing: Writing,
+}
+
+#[whichever::dispatch]
+impl<R: Decoder> self::Decoder for Env<R> {}
+```
+
+A field's mark that no home claims, and that is no typo of a home's
+trait, is not an error. It forwards nothing, and nothing says so, because
+the struct does not see its blocks. The first use of the trait then tells
+you that the impl is missing.
 
 ## Functions and generic associated types
 

@@ -257,6 +257,10 @@ pub const TRAIT_ON_FIELD: &str = "Probe";
 /// `self`, as its home spells it too.
 pub const ROOTED_TRAIT_ON_FIELD: &str = "self::Probe";
 
+/// The trait under test as a struct's field names it with a typo, one
+/// letter short of the name its home spells.
+pub const MISSPELT_TRAIT_ON_FIELD: &str = "Prob";
+
 /// The module of the cell that re-exports the trait under test, so that a
 /// home can spell it with one more segment than the field.
 pub const SPELT_MODULE: &str = "spelt";
@@ -282,6 +286,12 @@ impl Target {
     /// `spelt::Probe`: one name spelled two ways.
     pub fn spells_trait_otherwise(self) -> bool {
         self == Target::StructTraitSpelt
+    }
+
+    /// Returns whether the struct's field names the trait under test with
+    /// a typo, `Prob`, where its home spells `Probe`.
+    pub fn misspells_trait(self) -> bool {
+        self == Target::StructTraitTypo
     }
 
     /// Returns whether the struct has several fields and marks none, so
@@ -498,6 +508,10 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+            },
+            Target::StructTraitTypo => TargetDescriptor {
+                option: Some(MISSPELT_TRAIT_ON_FIELD),
+                ..Target::StructTrait.descriptor()
             },
         }
     }
