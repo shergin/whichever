@@ -328,6 +328,78 @@ has a different value from the first.
 `#[whichever::dispatch(Proof, KIND = "any")]`. See
 [`Name = value`][options-name-value].
 
+### "private type `Inner` in public interface"
+
+```text
+error[E0446]: private type `Inner` in public interface
+   |
+   | pub(crate) enum Inner {
+   | --------------------- `Inner` declared as private
+...
+   | #[whichever::dispatch(Store)]
+   |                       ----- in this macro invocation
+   | pub struct Handle {
+   |            ^^^^^^ can't leak private type
+```
+
+For a `pub(crate)` type declared in a module, rustc says "crate-private
+type" and "can't leak crate-private type". On an enum, the error points
+at the enum and names its first variant's payload.
+
+**What it means.** The trait has an associated type, and the impl takes
+it from a private type. A struct takes each associated type from its
+field's type, and an enum from its first variant's payload, so the
+attribute writes `type Item = <Inner as Store>::Item;`. An associated
+type is part of the impl's public face: any crate could name it as
+`<Handle as Store>::Item`. So where the impl is public, rustc refuses a
+private type in it, as it would in a hand-written impl.
+
+The impl is public when the struct or enum is `pub` and so is the trait.
+Two cases are easy to miss:
+
+- A `pub` struct inside a private module still counts. rustc goes by the
+  word `pub`, not by who can reach the struct.
+- For a [restatement][glossary-restatement], the trait is the one it
+  restates. A `pub(crate) trait Future` restating `core::future::Future`
+  makes a public impl, because the impl is of `core::future::Future`.
+
+The attribute cannot avoid this on its own. A hand writes the type
+itself, such as `type Item = u32;`, and the attribute does not know the
+type that `<Inner as Store>::Item` stands for. Nor can a macro see that a
+type is private. So the error is rustc's, not a sentence of the crate's.
+
+**The fix.** Write the type yourself, as a hand-written impl would. On
+the attribute, with an [override][options-name-type]:
+
+```rust
+#[whichever::dispatch(Store, Item = u32)]
+pub struct Handle {
+    inner: Inner,
+}
+```
+
+Or in a [partial impl block][partial-impl-blocks], which a generic
+associated type needs, since an override cannot give one:
+
+```rust
+#[whichever::dispatch]
+pub struct Handle {
+    inner: Inner,
+}
+
+#[whichever::dispatch]
+impl Store for Handle {
+    type Item = u32;
+}
+```
+
+The methods are forwarded around it as usual. The same two ways work on
+an enum.
+
+A third way is to declare `Inner` itself `pub`, inside a private module.
+rustc accepts it then, and the module still keeps `Inner` out of other
+crates' reach.
+
 ## On a variant
 
 ### "holds no payload" or "has named fields, not one payload"

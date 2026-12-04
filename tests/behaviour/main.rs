@@ -60,6 +60,7 @@ mod partial_impl_blocks;
 mod per_trait_fields;
 mod pinned_and_boxed_receivers;
 mod pinned_writers_with_provided_methods;
+mod private_types_behind_public_impls;
 mod qualified_self_returns;
 mod rebuilt_named_field_variants;
 mod recursive_payloads_and_conversions;

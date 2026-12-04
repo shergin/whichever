@@ -1,0 +1,25 @@
+error[E0446]: private type `Inner` in public interface
+  --> tests/ui/associated_type_from_a_private_type_in_a_public_impl.rs:29:12
+   |
+24 | pub(crate) enum Inner {
+   | --------------------- `Inner` declared as private
+...
+28 | #[whichever::dispatch(Store)]
+   |                       ----- in this macro invocation
+29 | pub struct Handle {
+   |            ^^^^^^ can't leak private type
+   |
+   = note: this error originates in the macro `::whichever::__private::implement` which comes from the expansion of the macro `Store` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0446]: private type `Memory` in public interface
+  --> tests/ui/associated_type_from_a_private_type_in_a_public_impl.rs:35:10
+   |
+14 | pub(crate) struct Memory;
+   | ------------------------ `Memory` declared as private
+...
+34 | #[whichever::dispatch(Store)]
+   |                       ----- in this macro invocation
+35 | pub enum Any {
+   |          ^^^ can't leak private type
+   |
+   = note: this error originates in the macro `::whichever::__private::implement` which comes from the expansion of the macro `Store` (in Nightly builds, run with -Z macro-backtrace for more info)

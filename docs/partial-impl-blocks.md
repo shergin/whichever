@@ -68,6 +68,11 @@ On this page:
   ```rust
   type Item<'a> = AnyItem<'a> where Self: 'a;
   ```
+- **A public impl over a private type writes its associated types
+  here**, or with an override, when the type would come from a private
+  payload or field type. rustc refuses a private type in a public impl's
+  associated type; see
+  [the limit](limits.md#associated-types-and-consts).
 - **The block has to be in the enum's crate**, as an
   [inherent block](inherent-methods.md) does.
 

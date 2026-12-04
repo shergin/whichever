@@ -292,6 +292,22 @@ method:
   attribute gives it either. Write `type Item<'a> = ..;` in a
   `#[whichever::dispatch] impl` block. A struct takes it from its field's
   type, except through a route, where the field's type cannot be named.
+- **A public impl cannot take an associated type from a private type.**
+  The attribute writes the type through the type it comes from,
+  `type Item = <Inner as Store>::Item;`: the field's type on a struct,
+  the first variant's payload on an enum. An associated type is part of
+  the impl's public face, so where the impl is public and `Inner` is
+  private, rustc refuses that line with E0446, "private type `Inner` in
+  public interface". The impl is public when the struct or enum is `pub`
+  and so is the trait; for a [restatement](glossary.md#restatement), that
+  is the trait it restates, such as `core::future::Future`. A hand writes
+  the type itself, `type Item = u32;`, which the attribute does not know,
+  and a macro cannot see that a type is private, so the error is rustc's.
+  Write the type yourself: with an [override](glossary.md#override) on
+  the attribute, `#[whichever::dispatch(Store, Item = u32)]`, or in a
+  [partial impl block](partial-impl-blocks.md), `type Item = u32;`, which
+  a generic associated type needs. The methods, consts and functions
+  without a receiver are forwarded as usual.
 - **An associated const is checked against every variant only in some
   cases.** An associated const is taken from the first variant without
   a check when:

@@ -823,6 +823,15 @@ user cannot edit. On the parameter, the help lands on the subject's
 declaration, which every impl the attribute writes copies, so following
 it is the fix.
 
+One rustc error stands where a careful hand gets none, and is a limit in
+rustc's words: E0446 on the subject's name, for an associated type a
+public impl takes from a private payload or field type,
+`type Item = <Inner as Store>::Item;`. The hand writes the type the
+projection stands for, which no expansion knows, and a macro cannot see a
+type's visibility, so no sentence can stand in its place; the limit is in
+`docs/limits.md`, its case is
+`tests/ui/associated_type_from_a_private_type_in_a_public_impl.rs`.
+
 ## 4. Plan
 
 Each stage is one commit or a few, with the suite green at every commit:
