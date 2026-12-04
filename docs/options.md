@@ -426,6 +426,10 @@ attribute:
 pub enum AnyShape { /* .. */ }
 ```
 
+The options after a trait are that trait's, so a list of traits in one
+attribute, `#[whichever::dispatch(Shape, Drawable)]`, gives an error that
+says to give `Drawable` an attribute of its own.
+
 The conversions belong to the enum, not to a trait. They are written
 once, however many attributes the enum has. A conversion option on any
 one attribute applies to all of them, so together they say one thing:

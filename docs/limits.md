@@ -46,6 +46,16 @@ On this page:
 - **A dispatch enum needs at least one variant.** An enum with no
   variants has nothing to forward to. Add the variants, or leave the
   attribute off.
+- **An attribute names one trait.** The options after a trait are that
+  trait's, so in a list such as `#[whichever::dispatch(Shape, Drawable)]`
+  nothing would say which trait an option belongs to. You get an error
+  on `Drawable` that says to give it an attribute of its own. Repeat the
+  attribute, one trait per attribute, on an enum or a struct:
+  `#[whichever::dispatch(Shape)]` and `#[whichever::dispatch(Drawable)]`.
+  Each trait in the list still gets its impl, so the error is the only
+  one. A name after the trait is taken for a second trait when it is a
+  path or begins with a capital; a lowercase name, such as `inline`, is
+  an unknown option.
 - **Every variant a trait is forwarded to holds exactly one unnamed
   field, `Name(Payload)`, or marks the field to forward to with
   `#[dispatch]`.** The forwarding arm needs one value to call the method
@@ -474,6 +484,19 @@ of its fields. See [structs.md](structs.md).
 - **Two different traits with the same name look like one.** A `Named`
   and a `wire::Named` are taken for one name spelled two ways. Import one
   of them under another name to tell them apart.
+- **A field's trait a typo away from a home's is taken for a typo.** A
+  home whose trait no field lists, next to a field that lists a trait the
+  struct's attribute does not name, on the same path and one edit away,
+  or two between names of five letters or more, as `YoutubeUrAlg` for
+  `YoutubeUrlAlg`, gets an error on the field that asks whether the
+  home's trait was meant. Without it the home's trait would quietly go to
+  the bare field. The impl is still written for that field, so you get
+  no follow-on errors. The struct does not see its partial impl blocks,
+  so a block's trait that close to a trait the bare field takes, as
+  `Decoder` beside `Encoder`, is taken for a typo too. Write the block's
+  trait with a path in front, `self::Decoder`, on the field and in the
+  block's header. A struct of one field is not asked, since its field
+  takes every trait.
 - **A method without a receiver is the field type's only where the struct
   names that type**: the one field or the marked one, directly or through
   `deref`. These are left as on an enum:
@@ -493,9 +516,10 @@ of its fields. See [structs.md](structs.md).
 - **A struct takes no conversion options.** `from`, `try_from` and
   `into` are options of an enum; a struct gets no conversions, so they
   are an error on it.
-- No error: a field's mark for a trait that no home implements. The
-  struct does not see its impl blocks, so it cannot tell. The trait's
-  first use says that the impl is missing.
+- No error: a field's mark for a trait that no home implements, unless
+  it is a typo of a home's trait, as above. The struct does not see its
+  impl blocks, so it cannot tell. The trait's first use says that the
+  impl is missing.
 
 ## Conversions
 

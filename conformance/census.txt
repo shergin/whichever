@@ -99,7 +99,7 @@ suite inherent
   limit 2736
   rejected 66
   malformed 0
-  never 4200 non-canonical
+  never 4488 non-canonical
   never 43 unmodelled: a limit beside a rejection the limit does not replace
   never 168 unmodelled: a struct's inherent or block method naming its field, not modelled yet
   never 159 unmodelled: an `async fn` that returns a future
@@ -455,10 +455,10 @@ suite foreign-conversions
 
 suite field-traits
   pass 324
-  limit 240
+  limit 252
   rejected 0
   malformed 0
-  never 408 non-canonical
+  never 720 non-canonical
 
 suite struct-fields
   pass 6
@@ -646,31 +646,31 @@ suite pinned
   malformed 0
 
 suite array
-  pass 11699
+  pass 11704
   limit 0
   rejected 0
   malformed 0
-  rows 11699
-  covered 112058
-  unreached 111748
+  rows 11704
+  covered 112060
+  unreached 115572
 
 suite array-limits
   pass 0
-  limit 684
+  limit 695
   rejected 0
   malformed 0
-  rows 684
-  covered 13841
-  unreached 5111
+  rows 695
+  covered 13854
+  unreached 5266
 
 suite array-rejected
   pass 0
   limit 0
-  rejected 1078
+  rejected 1057
   malformed 0
-  rows 1078
-  covered 12906
-  unreached 6046
+  rows 1057
+  covered 12836
+  unreached 6284
 
 suite known
   pass 0

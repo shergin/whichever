@@ -1,0 +1,5 @@
+error: an attribute names one trait, and the options after it are that trait's; give `Named` and each trait after it an attribute of its own, `#[whichever::dispatch(Named)]`
+  --> tests/ui/traits_listed_in_one_attribute.rs:40:30
+   |
+40 | #[whichever::dispatch(Shape, Named, Drawn)]
+   |                              ^^^^^^^^^^^^

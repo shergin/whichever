@@ -88,6 +88,31 @@ impl Shape for Wrapper {}
 If the type is another crate's, see "cannot find `Trait` in `other`"
 below.
 
+### "an attribute names one trait"
+
+```text
+error: an attribute names one trait, and the options after it are that trait's; give `Drawable` an attribute of its own, `#[whichever::dispatch(Drawable)]`
+```
+
+It points at the traits after the first, as in
+`#[whichever::dispatch(Shape, Drawable)]`. With more than one, it says
+"give `Drawable` and each trait after it an attribute of its own".
+
+**What it means.** An attribute dispatches one trait, and the options
+written after it are that trait's. A list of traits, as `enum_dispatch`
+and other crates write it, would leave unclear which trait an option is
+for. Each listed trait still gets its impl, so this error is the only
+one, and the uses of the traits compile.
+
+**The fix.** Give each trait an attribute of its own, on the enum or on
+the struct:
+
+```rust
+#[whichever::dispatch(Shape)]
+#[whichever::dispatch(Drawable)]
+pub enum AnyShape { /* .. */ }
+```
+
 ### "`std::fmt::Display` is not `#[dispatchable]`"
 
 ```text
@@ -511,6 +536,57 @@ is the only one, and the uses of the trait compile.
 A bare `#[dispatch]` on a pointer is right where the pointer implements
 the trait itself, as `Box<dyn Iterator>` does, so it is not refused. See
 [Limits][limits-structs].
+
+### "is not a trait the struct's attribute names [..] did you mean"
+
+```text
+error: `YoutubeUrAlg` on `youtube` is not a trait the struct's attribute names, and `YoutubeUrlAlg`, which it names, is on no field; did you mean `YoutubeUrlAlg`? If `YoutubeUrAlg` is a partial impl block's trait, write it with a path, `self::YoutubeUrAlg`, on the field and in the block's header
+```
+
+It points at the trait on the field. On a field whose trait is a partial
+impl block's, it says "which a partial impl block implements".
+
+**What it means.** A field lists the traits it is the target of. No
+field lists `YoutubeUrlAlg`, and this field lists a name one edit away
+from it that the struct's attribute does not name. So it looks like a
+typo, and without it `YoutubeUrlAlg` would quietly go to the bare field.
+The impl is still written for this field, so this error is the only one.
+
+**The fix.** If it is a typo, correct it: `#[dispatch(YoutubeUrlAlg)]`.
+If the field's trait really is another trait, implemented by a partial
+impl block, the struct cannot tell it from a typo, since it does not see
+its blocks. Write that trait with a path in front, on the field and in
+the block's header: `#[dispatch(self::Decoder)]` and
+`impl self::Decoder for Env {}`. See
+[Structs][limits-structs].
+
+### "the trait bound `Syntax: Sorts` is not satisfied" at the struct
+
+```text
+error[E0277]: the trait bound `Syntax: Sorts` is not satisfied
+help: consider restricting type parameter `Syntax` with trait `Sorts`
+   |
+18 | pub struct Env<Syntax: Sorts, Books> {
+   |                      +++++++
+```
+
+It points at the struct's name. A note says that `Sorts` is required by
+a bound in another trait, here `Catalog`, whose supertrait it is.
+
+**What it means.** The struct forwards `Catalog` to one field and
+`Sorts`, its supertrait, to another. The impl of `Catalog` gets the bound
+`Books: Catalog` for the field it forwards to, and nothing about the
+other field. But `Catalog` needs the struct to implement `Sorts`, which
+needs `Syntax: Sorts`, a bound on a field the impl does not forward to.
+
+**The fix.** Do what rustc's help says: give the parameter the bound
+where the struct declares it, `pub struct Env<Syntax: Sorts, Books>`, or
+in the struct's own `where` clause. Every impl the attribute writes
+copies the struct's bounds, so this fixes them all. To keep the bound off
+the struct, leave `Catalog` off the struct's attribute and write the
+impl's header in an empty partial impl block instead:
+`impl<Syntax: Sorts, Books: Catalog> Catalog for Env<Syntax, Books> {}`.
+See [When the impl needs its own header][structs-own-header].
 
 ## On a trait method
 
@@ -1127,6 +1203,7 @@ reproduces the error helps most.
 [routes]: routes.md
 [structs]: structs.md
 [structs-cannot-be-asked]: structs.md#what-the-fields-type-cannot-be-asked
+[structs-own-header]: structs.md#when-the-impl-needs-its-own-header
 [structs-some-builds]: structs.md#a-trait-in-some-builds-only
 [routes-mutable-borrow]: routes.md#a-route-for-a-mutable-borrow
 [what-is-generated]: what-is-generated.md

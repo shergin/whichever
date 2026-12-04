@@ -57,7 +57,8 @@ are. A `Circle` still converts into an `AnyShape` with `.into()`, and
    instead.
 3. On the enum, replace `#[enum_dispatch(Trait)]` with
    `#[whichever::dispatch(Trait)]`. An enum that lists several traits
-   gets one attribute per trait.
+   gets one attribute per trait: a list in one attribute is an error
+   that says so.
 4. Write each variant with its payload: `Circle` becomes
    `Circle(Circle)`.
 5. Build, and fix what the three things to watch below point at: most

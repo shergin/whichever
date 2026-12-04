@@ -1,0 +1,10 @@
+error: `Catalg` on `catalog` is not a trait the struct's attribute names, and `Catalog`, which a partial impl block implements, is on no field; did you mean `Catalog`? If `Catalg` is another partial impl block's trait, write it with a path, `self::Catalg`, on the field and in that block's header
+  --> tests/ui/block_trait_misspelt_on_a_field.rs:22:16
+   |
+22 |     #[dispatch(Catalg)]
+   |                ^^^^^^
+...
+28 | #[whichever::dispatch]
+   | ---------------------- in this attribute macro expansion
+   |
+   = note: this error originates in the macro `Env` which comes from the expansion of the attribute macro `whichever::dispatch` (in Nightly builds, run with -Z macro-backtrace for more info)

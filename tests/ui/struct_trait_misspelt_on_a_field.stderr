@@ -1,0 +1,5 @@
+error: `YoutubeUrAlg` on `youtube` is not a trait the struct's attribute names, and `YoutubeUrlAlg`, which it names, is on no field; did you mean `YoutubeUrlAlg`? If `YoutubeUrAlg` is a partial impl block's trait, write it with a path, `self::YoutubeUrAlg`, on the field and in the block's header
+  --> tests/ui/struct_trait_misspelt_on_a_field.rs:35:16
+   |
+35 |     #[dispatch(YoutubeUrAlg)]
+   |                ^^^^^^^^^^^^

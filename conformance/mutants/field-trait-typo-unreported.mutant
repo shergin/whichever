@@ -1,0 +1,12 @@
+file: macros/src/dispatch.rs
+breaks: A field whose trait is a typo away from one the struct's attribute names and no field names is asked about on its mark, and the impl is written for it, as `docs/decisions/a-typo-in-a-fields-trait-is-a-sentence.md` and `docs/limits.md` say.
+expect: killed
+witness: s0=struct-trait-typo s1=none
+
+find:
+        if let Some((field, path, how)) = entries.spelt_otherwise(home, &dispatched) {
+replace:
+        if let Some((field, path, how)) = entries
+            .spelt_otherwise(home, &dispatched)
+            .filter(|(_, _, how)| *how == Respelt::Path)
+        {

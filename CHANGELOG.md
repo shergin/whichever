@@ -5,6 +5,49 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A dispatch struct's field that names a trait a typo away from one the
+  struct's attribute or a partial impl block implements, where no field
+  names that trait, now gets an error on the field: "`YoutubeUrAlg` on
+  `youtube` is not a trait the struct's attribute names, and
+  `YoutubeUrlAlg`, which it names, is on no field; did you mean
+  `YoutubeUrlAlg`?". The typo used to compile, the trait went quietly to
+  the bare field, and the first error was at a use. The impl is still
+  written for the field that was meant, so the error is the only one. A
+  typo is one edit on the same path, or two between names of five letters
+  or more, and a struct of one field is not asked. This is a new limit:
+  a partial block's trait that close to a trait the bare field takes,
+  `Decoder` beside `Encoder`, is taken for a typo too. Write it with a
+  path in front, `self::Decoder`, on the field and in the block's header,
+  as the error says. The decision record "A typo in a field's trait is a
+  sentence" completes "A field's trait may be a partial block's", and
+  `docs/limits.md`, `docs/structs.md`, `docs/troubleshooting.md` and the
+  crate docs say so. Three snapshots are new, and none changed.
+- Several traits in one attribute,
+  `#[whichever::dispatch(Shape, Drawable)]`, as `enum_dispatch` and other
+  crates write them, get one error: "an attribute names one trait, and
+  the options after it are that trait's; give `Drawable` an attribute of
+  its own". It was "unknown option `Drawable`", and the attribute was
+  dropped, so every trait in it, the first one included, was missing its
+  impl, with an E0277 at each use. Each listed trait now gets its impl as if it had an
+  attribute of its own, so the error is the only one. A name after the
+  trait is read as a second trait when it is a path or begins with a
+  capital; a lowercase name, such as `inline`, is still an unknown
+  option. `docs/limits.md`, `docs/troubleshooting.md`,
+  `docs/options.md`, `docs/structs.md`,
+  `docs/moving-from-enum-dispatch.md` and the crate docs say so. Two
+  snapshots are new, and none changed.
+- rustc's help for a bound that a dispatch struct's impl lacks now lands
+  on the struct's declaration, `pub struct Env<Syntax: Sorts, Books>`.
+  Following it is the fix, since every impl the attribute writes copies
+  the struct's bounds. The usual case is a trait whose supertrait goes to
+  another field. The help used to land at the trait's
+  `#[whichever::dispatchable]`, in the trait's crate, as
+  `#[whichever::dispatchable], Syntax: Sorts`. The bound the impl writes
+  for a payload that is a type parameter now sits on the parameter,
+  `impl<T: Shape> Shape for Wrapper<T>`, where it used to be a `where T:
+  Shape` clause, as three expansion goldens show. `docs/troubleshooting.md`
+  and `docs/structs.md` say what to write. One snapshot is new, and none
+  changed.
 - A public impl that takes an associated type from a private type is now
   a documented limit. A `pub` struct over a `pub(crate)` enum, or a `pub`
   enum whose first payload is `pub(crate)`, implementing a `pub` trait

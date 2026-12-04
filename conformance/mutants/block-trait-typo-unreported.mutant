@@ -1,0 +1,11 @@
+file: macros/src/block.rs
+breaks: A field whose trait is a typo away from a partial block's, where no field names the block's trait, is asked about on its mark, and the impl is written for it, as `docs/decisions/a-typo-in-a-fields-trait-is-a-sentence.md` and `docs/limits.md` say.
+expect: killed
+witness: s0=struct-trait-typo s1=none path=block
+
+find:
+        let (field, path, how) = entries.spelt_otherwise(trait_path, &attributes)?;
+replace:
+        let (field, path, how) = entries
+            .spelt_otherwise(trait_path, &attributes)
+            .filter(|(_, _, how)| *how == Respelt::Path)?;

@@ -134,10 +134,7 @@ pub struct Generic<T>(T);
 #[allow(unused_imports)]
 pub(crate) use __whichever_dispatch_Generic_8894e68c2e17ea23_71_1 as Generic;
 #[automatically_derived]
-impl<T> Kind for Generic<T>
-where
-    T: Kind,
-{
+impl<T: Kind> Kind for Generic<T> {
     type Paired<T2> = <T as Kind>::Paired<T2>;
     #[inline]
     fn kind() -> &'static str {
