@@ -115,6 +115,19 @@ pub fn fragments(cell: &Cell, expected: &Expected) -> Vec<Fragment> {
     fragments
 }
 
+/// Returns the start of a partial impl block's header as a sentence
+/// spells it, up to the generics the subject's own header goes on with,
+/// `impl<T> Probe for E<T>` for a generic enum. The impl of an `unsafe
+/// trait` is an `unsafe impl`, the block that writes it included
+/// (partial-impl-blocks.md, "The impl header"), so a block spelled without
+/// the word is rustc's E0200.
+fn block_header(cell: &Cell) -> &'static str {
+    match cell.decl.descriptor().unsafety {
+        true => "`#[whichever::dispatch] unsafe impl",
+        false => "`#[whichever::dispatch] impl",
+    }
+}
+
 /// Returns the name of the method a partial block marks beside `m`, or
 /// `m` itself where the mark is on it.
 fn unclaimed_name(cell: &Cell) -> &'static str {
@@ -334,18 +347,30 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
                 push(Some(String::from(
                     "or leave the method to the trait's default with `#[dispatch(default)] fn m(..);`",
                 )));
-                // The block the sentence offers is written for the subject
-                // as it is, `impl<T> Probe for E<T>` for a generic one.
-                push(Some(String::from(match block {
-                    true => "in this block",
-                    false => "in a `#[whichever::dispatch] impl",
-                })));
+                push(Some(match block {
+                    true => String::from("in this block"),
+                    false => format!("in a {}", block_header(cell)),
+                }));
             }
         }
         // "Where every variant does reach one type, write the method in a
         // partial impl block" (limits.md).
         Limit::OpaqueReturn => push(Some(String::from("where every variant reaches one type"))),
-        Limit::SelfInReturn => push(Some(String::from("back into `E`"))),
+        // A provided method is offered the trait's default in a partial
+        // impl block (limits.md); an inherent method has no trait default
+        // to offer, and a restatement's methods count as required.
+        Limit::SelfInReturn => {
+            push(Some(String::from("back into `E`")));
+            let provided = cell.qual.descriptor().provided && !cell.decl.descriptor().restated;
+            let inherent = cell.path_descriptor().site == PathSite::Inherent;
+            if provided && !inherent {
+                push(Some(format!(
+                    "`#[dispatch(default)] fn {}(..);` in a {}",
+                    method.trim_matches('`'),
+                    block_header(cell)
+                )));
+            }
+        }
         Limit::DerefSelfReturn => {
             push(Some(format!("{method} returns `Self`")));
             push(variant.map(|variant| format!("payload of {variant}")));
@@ -568,8 +593,9 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
         Limit::SizedOnObject => {
             push(Some(format!("{method} requires `Self: Sized`")));
             push(Some(format!(
-                "`#[dispatch(default)] fn {}(..);`",
-                method.trim_matches('`')
+                "`#[dispatch(default)] fn {}(..);` in a {}",
+                method.trim_matches('`'),
+                block_header(cell)
             )));
             push(Some(String::from(
                 "hold `Box<dyn Probe>` without `deref` where it implements the trait itself",
@@ -603,8 +629,8 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
                 None => String::from("Probe"),
             };
             push(Some(match borrows {
-                true => format!("impl<'a> {probe} for E<'a>` block"),
-                false => format!("impl {probe} for E` block"),
+                true => format!("{}<'a> {probe} for E<'a>` block", block_header(cell)),
+                false => format!("{} {probe} for E` block", block_header(cell)),
             }));
         }
     }

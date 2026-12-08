@@ -1750,6 +1750,28 @@ or deleted. A build that compiled with a mark for no method, one without a
 `#[cfg]` for a method the trait compiles out included, no longer compiles,
 and says why.
 
+### Stage 35: the header of an unsafe trait's block
+
+Status: landed on 2026-12-07, unreleased, on the branch
+`block-diagnostics`. A sentence that offers a partial impl block spelled
+its header `impl Trait for Enum` for an `unsafe trait` too, and the block
+written that way is rustc's E0200 (#66). `expand_implement` now spells the
+header with the trait's own `unsafe`, as it writes the impl's. The
+compile-fail case `block_header_of_an_unsafe_trait` is new and pins the
+header in three sentences; the behaviour test
+`a_partial_block_of_an_unsafe_trait` in `carried_items` runs the block the
+sentences name. No snapshot and no golden moved. The conformance model
+expects `unsafe impl` in a header exactly where the cell's trait is
+`unsafe` (`wording::block_header`), in the sentences of the limits
+`generic-associated-type`, `self-argument-without-mismatch`,
+`sized-on-object` and `self-in-return`, the last of which it had not
+checked for the offer of a block at all; the 36 `decl=unsafe` cells that
+spell the header agree, and no cell was added. The mutant
+`block-header-without-unsafe` spells the header as before, and its
+witnesses `ret=gat decl=unsafe` and `ret=vec-self qual=provided
+decl=unsafe` diverge on the wording. No line of `conformance/known.tsv` is
+added or deleted.
+
 ## 5. Invariants every stage keeps
 
 - The generated impl is the one a careful hand writes: a `match`, one fully

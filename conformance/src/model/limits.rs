@@ -595,7 +595,9 @@ impl Limit {
                 "leave it to the trait's default with `#[dispatch(default)] fn",
                 true,
             ),
-            Limit::GenericAssociatedType => (" = ..;` in a `#[whichever::dispatch] impl", false),
+            // The block's header, `unsafe impl` for an `unsafe trait`, is
+            // among the names (`wording`).
+            Limit::GenericAssociatedType => (" = ..;` in a `#[whichever::dispatch]", false),
             Limit::ArmNamingNoVariant => (
                 "name the variants it handles, or name the forwarded ones in `#[dispatch(..)]` and make this the method's body",
                 false,

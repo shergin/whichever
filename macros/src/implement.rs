@@ -92,11 +92,14 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
         .is_none()
         .then(|| quote_spanned!(*site => #[automatically_derived]));
     // The partial impl block a message points at, spelled with the trait as
-    // the subject names it and the subject's own generics.
+    // the subject names it and the subject's own generics, and as an
+    // `unsafe impl` for an `unsafe trait`, which rustc takes no other impl
+    // of.
     let block_header = {
+        let unsafety = &item_trait.unsafety;
         let (impl_generics, ty_generics, _) = subject.generics().split_for_impl();
         spelling::spelled(
-            &quote_spanned!(*site => impl #impl_generics #spec_path for #subject_path #ty_generics),
+            &quote_spanned!(*site => #unsafety impl #impl_generics #spec_path for #subject_path #ty_generics),
         )
     };
     // A struct whose fields choose no one field for the trait, or two, is

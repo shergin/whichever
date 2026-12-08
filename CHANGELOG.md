@@ -5,6 +5,13 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- An error that spells the partial impl block to write now spells it
+  `unsafe impl` for an `unsafe trait`: "write `type Item<'a> = ..;` in a
+  `#[whichever::dispatch] unsafe impl Lend for Kind` block" (#66). It
+  used to leave `unsafe` out, and the block written as spelled was
+  rustc's E0200. `docs/partial-impl-blocks.md` and the crate docs say
+  that the block for an `unsafe trait` is an `unsafe impl`. One snapshot
+  is new, and none changed.
 - A mark in a partial impl block on a name the trait does not have,
   `#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants, with a
   body or without one, now gets an error on the method's name: "`Store`

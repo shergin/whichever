@@ -1,0 +1,15 @@
+file: macros/src/implement.rs
+breaks: A sentence that offers a partial impl block spells its header as the block has to be written, an `unsafe impl` for an `unsafe trait`, as `docs/partial-impl-blocks.md` says under "The impl header" (#66).
+expect: killed
+witness: ret=gat decl=unsafe
+witness: ret=vec-self qual=provided decl=unsafe
+
+find:
+        let unsafety = &item_trait.unsafety;
+        let (impl_generics, ty_generics, _) = subject.generics().split_for_impl();
+        spelling::spelled(
+            &quote_spanned!(*site => #unsafety impl #impl_generics #spec_path for #subject_path #ty_generics),
+replace:
+        let (impl_generics, ty_generics, _) = subject.generics().split_for_impl();
+        spelling::spelled(
+            &quote_spanned!(*site => impl #impl_generics #spec_path for #subject_path #ty_generics),

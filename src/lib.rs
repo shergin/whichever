@@ -1257,6 +1257,8 @@
 //! The block's header, generics and bounds included, becomes the impl's
 //! header. It may refer to the enum's parameters however it likes:
 //! `impl<T, Ty> Get<T> for ImmOrNode<Ty>`.
+//! For an `unsafe trait` the block is an `unsafe impl`, as every impl of
+//! the trait is: `unsafe impl Lend for Kind`.
 //!
 //! So an empty block is how the impl gets a header that the enum's
 //! attribute cannot write:
