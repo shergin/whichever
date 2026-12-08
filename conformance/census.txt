@@ -72,10 +72,10 @@ suite value-method-route
 
 suite paths
   pass 1347
-  limit 1485
+  limit 1497
   rejected 0
   malformed 7
-  never 5363 non-canonical
+  never 8231 non-canonical
   never 288 unmodelled: a block body for a future return
   never 72 unmodelled: a block body for a return type that needs a payload to make
   never 84 unmodelled: a default answering `Self` left to the default, whose twin is no enum
@@ -86,10 +86,10 @@ suite paths
 
 suite path-arguments
   pass 886
-  limit 773
+  limit 785
   rejected 0
   malformed 0
-  never 1713 non-canonical
+  never 2781 non-canonical
   never 120 unmodelled: a mismatch on the trait answering `Self`, which the trait names no variant of
   never 60 unmodelled: an inherent body for a return type that needs a payload to make
   never 120 unmodelled: arms of the method's own over an enum of one variant
@@ -236,6 +236,13 @@ suite block-invocations
   malformed 0
   never 20 non-canonical
 
+suite unclaimed-marks
+  pass 0
+  limit 76
+  rejected 0
+  malformed 0
+  never 164 non-canonical
+
 suite cfg
   pass 1446
   limit 1074
@@ -272,10 +279,10 @@ suite cfg-marks
 
 suite homes
   pass 664
-  limit 152
+  limit 184
   rejected 0
   malformed 0
-  never 1764 non-canonical
+  never 2632 non-canonical
   never 72 unmodelled: a block body for a future return
   never 36 unmodelled: a block body for a return type that needs a payload to make
   never 156 unmodelled: a default body that would need a payload to make its answer
@@ -315,10 +322,10 @@ suite parameter-conversions
 
 suite items
   pass 749
-  limit 697
+  limit 712
   rejected 0
   malformed 0
-  never 1713 non-canonical
+  never 2643 non-canonical
   never 54 unmodelled: an inherent method under a receiver that would need a refcount or an allocation
 
 suite agreements
@@ -339,10 +346,10 @@ suite returned-types
 
 suite agreement-paths
   pass 788
-  limit 321
+  limit 333
   rejected 0
   malformed 0
-  never 2131 non-canonical
+  never 3199 non-canonical
   never 108 unmodelled: a type-parameter payload through a partial block, whose header is the user's
   never 324 unmodelled: an associated type beside generics, which the model spells for the plain trait
 
@@ -351,7 +358,7 @@ suite stacks
   limit 248
   rejected 48
   malformed 0
-  never 624 non-canonical
+  never 984 non-canonical
   never 42 unmodelled: a limit beside a rejection the limit does not replace
   never 12 unmodelled: a struct's inherent or block method naming its field, not modelled yet
   never 48 unmodelled: an inherent method through a route whose method yields its target
@@ -368,7 +375,7 @@ suite deprecations
   limit 47
   rejected 0
   malformed 0
-  never 1368 non-canonical
+  never 1848 non-canonical
   never 6 unmodelled: `into` over a variant that stores more than its payload, or several fields
   never 98 unmodelled: a mismatch or a body of the user's naming the deprecated variant
   never 16 unmodelled: an arm of the user's naming the deprecated variant
@@ -404,10 +411,10 @@ suite route-pairs
 
 suite route-paths
   pass 248
-  limit 147
+  limit 163
   rejected 51
   malformed 0
-  never 352 non-canonical
+  never 576 non-canonical
   never 18 unmodelled: an inherent method through a field of what a method lends under a receiver other than `&self`
 
 suite trait-shapes
@@ -421,11 +428,13 @@ suite trait-shapes
 
 suite restatements
   pass 117
-  limit 0
+  limit 9
   rejected 33
   malformed 0
+  never 90 non-canonical
   never 66 unmodelled: a default body that would need a payload to make its answer
-  never 180 unmodelled: a mark or a mismatch for a method the restatement leaves out
+  never 9 unmodelled: a mark for no method beside a forwarding no hand can write
+  never 72 unmodelled: a mark or a mismatch for a method the restatement leaves out
   never 36 unmodelled: a mismatch on the trait answering `Self`, which the trait names no variant of
 
 suite restatement-shapes
@@ -539,10 +548,10 @@ suite thirds
 
 suite third-paths
   pass 326
-  limit 418
+  limit 450
   rejected 0
   malformed 0
-  never 616 non-canonical
+  never 984 non-canonical
 
 suite third-items
   pass 214
@@ -646,31 +655,31 @@ suite pinned
   malformed 0
 
 suite array
-  pass 11704
+  pass 11560
   limit 0
   rejected 0
   malformed 0
-  rows 11704
-  covered 112060
-  unreached 115572
+  rows 11560
+  covered 112275
+  unreached 141897
 
 suite array-limits
   pass 0
-  limit 695
+  limit 791
   rejected 0
   malformed 0
-  rows 695
-  covered 13854
-  unreached 5266
+  rows 791
+  covered 14208
+  unreached 5847
 
 suite array-rejected
   pass 0
   limit 0
-  rejected 1057
+  rejected 1044
   malformed 0
-  rows 1057
+  rows 1044
   covered 12836
-  unreached 6284
+  unreached 7219
 
 suite known
   pass 0

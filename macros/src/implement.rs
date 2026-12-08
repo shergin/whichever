@@ -51,6 +51,18 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
     // Every token written here carries the subject's span: the call site is
     // the trait's attribute, which may be in another crate.
     let site = Site::at(subject.ident().span());
+    // A mark on a method the trait does not have is reported beside the
+    // impl, which is right without it, or beside what stands in the impl's
+    // place: under the mark's own `cfg`, as the mark is in the block only
+    // where that holds.
+    let unclaimed: TokenStream2 = block
+        .iter()
+        .flat_map(|block| block.unclaimed_marks(&signatures, trait_ident))
+        .map(|(cfgs, error)| {
+            let sentence = error.to_compile_error();
+            quote_spanned! { *site => #(#cfgs)* #sentence }
+        })
+        .collect();
     // The impl's header: the partial block's when there is one, or the
     // subject's own, where an `unsafe trait` is implemented by an `unsafe
     // impl`.
@@ -134,7 +146,10 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
         // Every variant was rejected, each with its own sentence; an impl
         // with nothing to forward to would only add rustc's errors to them.
         return Ok(match &block {
-            Some(_) => entries.shape_errors(None),
+            Some(_) => {
+                let shape_errors = entries.shape_errors(None);
+                quote_spanned! { *site => #shape_errors #unclaimed }
+            }
             None => TokenStream2::new(),
         });
     }
@@ -205,7 +220,10 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
     if !errors.is_empty() {
         let mut errors = errors;
         errors.extend(reported);
-        return Err(combined(errors).expect("at least one error"));
+        let withheld = combined(errors)
+            .expect("at least one error")
+            .to_compile_error();
+        return Ok(quote_spanned! { *site => #withheld #unclaimed });
     }
     let reported = combined(reported).map(|error| error.to_compile_error());
     // The checks live outside the impl, where a `Self` in a payload type
@@ -248,6 +266,7 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
         #checks
         #shape_errors
         #reported
+        #unclaimed
     })
 }
 

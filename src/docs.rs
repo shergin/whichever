@@ -86,12 +86,14 @@ pub mod glossary {}
 /// [options-name-value]: crate#associated-types-and-consts
 /// [partial-impl-blocks]: crate#partial-impl-blocks-write-some-methods-yourself
 /// [partial-impl-blocks-call]: crate#names-attributes-and-what-the-block-cannot-hold
+/// [partial-impl-blocks-cfg]: crate#write-a-method-or-mark-it
 /// [partial-impl-blocks-header]: crate#the-impl-header
 /// [partial-impl-blocks-names]: crate#names-attributes-and-what-the-block-cannot-hold
 /// [restatements]: crate#traits-from-std-and-other-crates
 /// [restatements-any-trait]: crate#restate-any-other-trait
 /// [restatements-boxed-iterators]: crate::foreign#self-sized-and-boxed-iterators
 /// [restatements-enums]: crate#enums-from-other-crates
+/// [restatements-marks]: crate#restate-any-other-trait
 /// [restatements-provided-methods]: crate#restate-any-other-trait
 /// [routes]: crate#reaching-the-target-pointers-fields-and-methods
 /// [structs]: crate#forwarding-from-a-struct-field

@@ -7,12 +7,13 @@ use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::{
     Attribute, Block, Error, Generics, Ident, ImplItem, ImplItemMacro, ItemImpl, Result, Signature,
-    Token, Type,
+    Token, TraitItem, Type,
 };
 
 use crate::builds::Builds;
 use crate::marked::{BlockItem, Marked};
-use crate::options::{ForwardingOptions, TraitMark};
+use crate::options::{closest, ForwardingOptions, TraitMark};
+use crate::signatures::Signatures;
 use crate::subject::cfg_attributes;
 use crate::words::Words;
 
@@ -26,9 +27,9 @@ pub(crate) struct PartialBlock {
     pub(crate) unsafety: Option<Token![unsafe]>,
     /// The items the block writes, by name, and in which builds.
     written: HashMap<String, Written>,
-    /// The methods the block marks with `#[dispatch(..)]`, by name; one
-    /// name may be marked once per `#[cfg]`.
-    marked: HashMap<String, Vec<BlockMethod>>,
+    /// The methods the block marks with `#[dispatch(..)]`, by name, in the
+    /// block's order; one name may be marked once per `#[cfg]`.
+    marked: Vec<(String, Vec<BlockMethod>)>,
     /// The associated types the block declares, each an override like the
     /// `Name = Type` option.
     pub(crate) declared_types: Vec<(Ident, Type)>,
@@ -42,13 +43,16 @@ impl PartialBlock {
     /// user's.
     pub(crate) fn read(block: ItemImpl, words: Words) -> Result<Self> {
         let mut written: HashMap<String, Written> = HashMap::new();
-        let mut marked: HashMap<String, Vec<BlockMethod>> = HashMap::new();
+        let mut marked: Vec<(String, Vec<BlockMethod>)> = vec![];
         let mut declared_types = vec![];
         let mut user_items = vec![];
         for item in block.items {
             let item = match read_item(item, words).1? {
                 BlockEntry::Marked(name, method) => {
-                    marked.entry(name).or_default().push(method);
+                    match marked.iter_mut().find(|(marked, _)| *marked == name) {
+                        Some((_, methods)) => methods.push(method),
+                        None => marked.push((name, vec![method])),
+                    }
                     continue;
                 }
                 BlockEntry::Written(item) => item,
@@ -95,7 +99,73 @@ impl PartialBlock {
 
     /// Returns the marks the block puts on the method `name`.
     pub(crate) fn marked(&self, name: &str) -> &[BlockMethod] {
-        self.marked.get(name).map(Vec::as_slice).unwrap_or_default()
+        self.marked
+            .iter()
+            .find(|(marked, _)| marked == name)
+            .map(|(_, methods)| methods.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// Returns the sentence of every mark on a method the trait does not
+    /// have, in the block's order, each beside the `#[cfg]` attributes its
+    /// mark is written under. A marked method is the engine's to write, and
+    /// is written when the trait's method of its name is, so a mark that
+    /// names no method would be dropped, body and all, where rustc refuses
+    /// the same method written in full. The trait is the one this build
+    /// has: a method it declares under a `#[cfg]` that does not hold is not
+    /// in it, and nothing here tells such a method from a name the trait
+    /// never had, so the sentence names the way around. It stands where the
+    /// mark's own `#[cfg]` holds, as the mark does. A restatement lists the
+    /// methods it forwards and cannot see the rest of the real trait, so
+    /// its sentence speaks of the list.
+    pub(crate) fn unclaimed_marks(
+        &self,
+        signatures: &Signatures,
+        trait_ident: &Ident,
+    ) -> Vec<(Vec<Attribute>, Error)> {
+        let methods: Vec<String> = signatures
+            .item
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                TraitItem::Fn(function) => Some(function.sig.ident.to_string()),
+                _ => None,
+            })
+            .collect();
+        let restated = signatures.remote.is_some();
+        let head = |name: &str| {
+            if restated {
+                format!("the restatement of `{trait_ident}` lists no method `{name}`")
+            } else {
+                format!("`{trait_ident}` has no method `{name}`")
+            }
+        };
+        let mut sentences = vec![];
+        for (name, marks) in &self.marked {
+            if methods.contains(name) {
+                continue;
+            }
+            let near = closest(name, methods.iter().map(String::as_str));
+            for mark in marks {
+                let hint = match (near, restated, mark) {
+                    (Some(near), ..) => format!("did you mean `{near}`?"),
+                    (None, false, _) => "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`".to_owned(),
+                    (None, true, BlockMethod::Default { .. }) => "a method it does not list is left to the trait's default without a mark".to_owned(),
+                    (None, true, BlockMethod::Forwarded(_)) => {
+                        format!("list `{name}` there to forward it")
+                    }
+                };
+                let head = head(name);
+                sentences.push((
+                    mark.cfgs(),
+                    Error::new(
+                        mark.ident().span(),
+                        format!("{head}, so this mark applies to nothing; {hint}"),
+                    ),
+                ));
+            }
+        }
+        sentences
     }
 }
 
@@ -186,8 +256,13 @@ impl Written {
 pub(crate) enum BlockMethod {
     /// `#[dispatch(default)]`: not forwarded and not written, so the
     /// trait's default body stands, in the builds the method's own `#[cfg]`
-    /// attributes name.
-    Default { span: Span, cfgs: Vec<Attribute> },
+    /// attributes name. `span` is the mark's, and `ident` the method's name
+    /// as the block writes it.
+    Default {
+        span: Span,
+        ident: Ident,
+        cfgs: Vec<Attribute>,
+    },
     /// `#[dispatch(Variant, ..)]` or `#[dispatch(*)]`: forwarded to the
     /// named variants, with the body for the rest.
     Forwarded(Forwarded),
@@ -208,6 +283,7 @@ impl BlockMethod {
                 Ok(BlockMethod::Default {
                     span: method.attribute.span(),
                     cfgs: cfg_attributes(&method.attrs),
+                    ident: method.sig.ident,
                 })
             }
             TraitMark::Forward(forwarding) => Ok(BlockMethod::Forwarded(Forwarded {
@@ -226,6 +302,15 @@ impl BlockMethod {
         match self {
             BlockMethod::Default { cfgs, .. } => cfgs.clone(),
             BlockMethod::Forwarded(forwarded) => cfg_attributes(&forwarded.attrs),
+        }
+    }
+
+    /// Returns the method's name as the block writes it, which a message
+    /// about the name is written on.
+    pub(crate) fn ident(&self) -> &Ident {
+        match self {
+            BlockMethod::Default { ident, .. } => ident,
+            BlockMethod::Forwarded(forwarded) => &forwarded.sig.ident,
         }
     }
 
@@ -419,6 +504,175 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "`area` has no body; forward it to the struct's field with `#[dispatch(*)]`, or leave it to the trait's default with `#[dispatch(default)]`"
+        );
+    }
+
+    fn store(remote: Option<syn::Path>) -> Signatures {
+        Signatures {
+            item: parse_quote! {
+                trait Store {
+                    fn get(&self) -> u32;
+                    fn purge_all(&self) -> u32 { 0 }
+                }
+            },
+            remote,
+            provided: vec![],
+        }
+    }
+
+    /// The sentences of the block's unclaimed marks, each beside the
+    /// `#[cfg]` attributes it is written under, spelled.
+    fn unclaimed(block: ItemImpl, signatures: &Signatures) -> Vec<(Vec<String>, String)> {
+        read(block)
+            .unclaimed_marks(signatures, &parse_quote!(Store))
+            .into_iter()
+            .map(|(cfgs, error)| {
+                let cfgs = cfgs.iter().map(|attr| quote!(#attr).to_string()).collect();
+                (cfgs, error.to_string())
+            })
+            .collect()
+    }
+
+    fn far(name: &str) -> String {
+        format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`")
+    }
+
+    #[test]
+    fn a_mark_on_a_method_of_the_trait_is_claimed() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(*)]
+                    fn get(&self) -> u32;
+                    #[cfg(unix)]
+                    #[dispatch(default)]
+                    fn purge_all(&self) -> u32;
+                    fn other(&self) -> u32 { 1 }
+                }
+            },
+            &store(None),
+        );
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn unclaimed_marks_come_back_in_the_blocks_order_with_their_cfgs() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn wipe(&self) -> u32;
+                    #[dispatch(*)]
+                    fn get(&self) -> u32;
+                    #[cfg(unix)]
+                    #[cfg(test)]
+                    #[dispatch(Disk)]
+                    fn rename(&self) -> u32 { 2 }
+                    #[dispatch(*)]
+                    fn compact(&self) -> u32 {
+                        match self {
+                            Self::Empty => 3,
+                        }
+                    }
+                }
+            },
+            &store(None),
+        );
+        let unix = quote!(#[cfg(unix)]).to_string();
+        let test = quote!(#[cfg(test)]).to_string();
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![], far("wipe")),
+                (vec![unix, test], far("rename")),
+                (vec![], far("compact")),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_name_marked_under_two_cfgs_gives_two_sentences() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[cfg(unix)]
+                    #[dispatch(default)]
+                    fn wipe(&self) -> u32;
+                    #[cfg(not(unix))]
+                    #[dispatch(*)]
+                    fn wipe(&self) -> u32;
+                }
+            },
+            &store(None),
+        );
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![quote!(#[cfg(unix)]).to_string()], far("wipe")),
+                (vec![quote!(#[cfg(not(unix))]).to_string()], far("wipe")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_a_typo_from_a_method_names_the_method() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn purge_al(&self) -> u32;
+                    #[dispatch(*)]
+                    fn purg_al(&self) -> u32;
+                    #[dispatch(*)]
+                    fn gte(&self) -> u32;
+                }
+            },
+            &store(None),
+        );
+        let near = |name: &str, method: &str| {
+            format!("`Store` has no method `{name}`, so this mark applies to nothing; did you mean `{method}`?")
+        };
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![], near("purge_al", "purge_all")),
+                (vec![], near("purg_al", "purge_all")),
+                (vec![], near("gte", "get")),
+            ]
+        );
+    }
+
+    #[test]
+    fn over_a_restatement_a_mark_speaks_of_the_list() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn second(&self) -> u32;
+                    #[dispatch(*)]
+                    fn third(&self) -> u32;
+                    #[dispatch(*)]
+                    fn purge_al(&self) -> u32;
+                }
+            },
+            &store(Some(parse_quote!(real::Store))),
+        );
+        assert_eq!(
+            sentences,
+            vec![
+                (
+                    vec![],
+                    "the restatement of `Store` lists no method `second`, so this mark applies to nothing; a method it does not list is left to the trait's default without a mark".to_owned()
+                ),
+                (
+                    vec![],
+                    "the restatement of `Store` lists no method `third`, so this mark applies to nothing; list `third` there to forward it".to_owned()
+                ),
+                (
+                    vec![],
+                    "the restatement of `Store` lists no method `purge_al`, so this mark applies to nothing; did you mean `purge_all`?".to_owned()
+                ),
+            ]
         );
     }
 }

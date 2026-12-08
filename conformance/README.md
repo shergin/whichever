@@ -350,6 +350,27 @@ under `#[cfg(all())]` and is its sentence, the block withheld; under
 stands beside a second, and `#[dispatch(default)]` on a method with a
 body, are the other items, `tests/ui`'s and the behaviour tests'.
 
+Five more values of `path` hold a mark for a method the trait does not
+have, which is one sentence on the method's name; the impl is written
+without the mark, so the sentence stands alone and the cell is judged as
+`block`, the sentence added
+(`docs/decisions/a-mark-for-no-method-is-a-sentence.md`). Under
+`block-default-gone`, `block-star-gone` and `block-some-gone` the block,
+silent about `m`, marks `fn purge(..)`, a name the trait never had, with
+`default`, with `*`, or with `A` and a body, which is dropped with the
+mark; under `block-star-typo` it marks `fn mm(..)` with `*`, and the
+sentence asks whether `m` was meant. Under `block-default-unconditional`
+the block marks `m` itself with `default` but without the `#[cfg]` the
+trait method is under, so beside `item=cfg-off` the mark names a method
+this build's trait does not have, where `block-default`, whose mark is
+under that `#[cfg]`, is in no such build and passes. They are crossed
+with the subject, its variants and the trait's home alone, and `A` with
+an enum. Over the restatement of `decl=remote-base`, which lists the
+control method alone, a mark on `m`, `default` or one that forwards, is
+the same sentence in the list's words. A mark for no method beside an
+impl the block withholds, and a typo over a restatement, are
+`tests/ui`'s.
+
 Two more values of `path`, `block-arms` and `inherent-arms`, put `m` under
 `#[dispatch(*)]` with a body that is one `match self` holding the arms the
 enum answers itself, and the `arms` axis says what that body holds: an arm

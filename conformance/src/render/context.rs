@@ -334,11 +334,15 @@ impl Context {
     /// struct's field names the trait, the struct's other field, the label,
     /// which a sentence then says the trait is not forwarded to
     /// (a-fields-trait-may-be-a-partial-blocks.md).
+    ///
+    /// The mark is the path's as written, even where a restatement that
+    /// does not list the method leaves the method to its default.
     pub fn block_mark(&self) -> Option<&'static str> {
         let named = self.cell.s0.descriptor().trait_on_field().is_some();
-        match (self.path.form, named) {
+        let path = self.cell.path.descriptor();
+        match (path.form, named) {
             (crate::model::path::Form::First, true) => Some("label"),
-            _ => self.path.mark,
+            _ => path.mark,
         }
     }
 

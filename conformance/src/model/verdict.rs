@@ -164,6 +164,9 @@ pub fn verdict(cell: &Cell) -> Verdict {
             return Verdict::NonCanonical;
         }
     }
+    if let Some(verdict) = unclaimed(cell) {
+        return verdict;
+    }
     if let Some(verdict) = two_fields(cell) {
         return verdict;
     }
@@ -444,6 +447,107 @@ fn unread(cell: &Cell) -> Option<Verdict> {
         (false, true) => (Limit::BodilessInBlock, Anchor::BlockMethod),
     };
     Some(Verdict::Limit(vec![Expected { limit, anchor }]))
+}
+
+/// A partial block's mark for a method the trait does not have, or `None`
+/// where every mark the block holds names one. "A mark names a method the
+/// trait has in the build the mark is in. One that does not is one
+/// sentence on the method's name, with the closest name where one is a
+/// typo away, and the impl is written without the mark, so the sentence
+/// stands alone" (a-mark-for-no-method-is-a-sentence.md). The cell is
+/// therefore judged as a block silent about `m`, the sentence added.
+///
+/// The trait is the one this build has: a mark for `m` without the
+/// `#[cfg]` the trait method is under names nothing where that `cfg` does
+/// not hold, while a mark under it is in no such build, which `cfg-off`
+/// beside `block-default` keeps passing. "Over a restatement the trait is
+/// the list the restatement gives", so a mark on `m` beside a restatement
+/// that lists the control method alone is the sentence in the list's
+/// words, as `#[dispatch(default)]` or as a mark that forwards.
+///
+/// A name the trait never had and a typo of `m` are crossed with the
+/// subject, its variants and the trait's home alone, over the
+/// dispatchable trait, whose methods are `m` and `base`; a mark on a
+/// struct names no variant, so `A` is an enum's.
+fn unclaimed(cell: &Cell) -> Option<Verdict> {
+    let path = cell.path.descriptor();
+    let declaration = cell.decl.descriptor();
+    let unlisted = declaration.restated
+        && !declaration.lists_method
+        && path.in_block
+        && path.mark.is_some()
+        && path.mark != Some(super::path::TWO_FIELDS);
+    if path.unclaimed.is_none() && path.follows_cfg && !unlisted {
+        return None;
+    }
+    // A restatement's method has no attributes the model writes, so a mark
+    // without its `#[cfg]` is the mark with it.
+    if unlisted && !path.follows_cfg {
+        return Some(Verdict::NonCanonical);
+    }
+    let limit = match unlisted {
+        true => Limit::MarkForUnlistedMethod,
+        false => Limit::MarkForNoMethod,
+    };
+    // A restatement's mark is crossed with the subject, its variants, the
+    // trait's home and whether `m` is provided alone: the body a mark
+    // drops is written for the neutral signature.
+    if unlisted {
+        let neutral = Cell {
+            s0: cell.s0,
+            s1: cell.s1,
+            s2: cell.s2,
+            home: cell.home,
+            path: cell.path,
+            qual: cell.qual,
+            decl: cell.decl,
+            ..Cell::neutral()
+        };
+        if *cell != neutral {
+            return Some(Verdict::NonCanonical);
+        }
+    } else {
+        let item = match path.unclaimed {
+            Some(_) => Item::Bare,
+            None => Item::CfgOff,
+        };
+        let neutral = Cell {
+            s0: cell.s0,
+            s1: cell.s1,
+            s2: cell.s2,
+            home: cell.home,
+            path: cell.path,
+            item,
+            ..Cell::neutral()
+        };
+        let variant_named = path
+            .unclaimed
+            .is_some_and(|unclaimed| unclaimed.mark == "A");
+        if *cell != neutral || (variant_named && cell.s0.descriptor().is_struct()) {
+            return Some(Verdict::NonCanonical);
+        }
+    }
+    let silent = Cell {
+        path: Path::Block,
+        ..*cell
+    };
+    let expected = Expected {
+        limit,
+        anchor: Anchor::BlockSignature,
+    };
+    Some(match verdict(&silent) {
+        Verdict::Pass => Verdict::Limit(vec![expected]),
+        Verdict::Limit(mut limits) => {
+            limits.push(expected);
+            Verdict::Limit(limits)
+        }
+        // A rejected cell predicts no sentence beside rustc's error.
+        Verdict::Rejected { .. } => {
+            Verdict::Unmodelled("a mark for no method beside a forwarding no hand can write")
+        }
+        Verdict::Malformed(_) => Verdict::NonCanonical,
+        other @ (Verdict::NonCanonical | Verdict::Unmodelled(_)) => other,
+    })
 }
 
 /// A mark under `cfg_attr`, or `None` where the subject has none. "A mark
@@ -776,7 +880,9 @@ fn declared(cell: &Cell) -> Option<Verdict> {
     // A restatement that leaves the method out forwards it not at all, so
     // the impl takes the real trait's default; a required method has none,
     // and a mark or a mismatch would name a method the restatement does
-    // not have.
+    // not have. A mark that forwards or leaves `m` to its default is the
+    // sentence of `unclaimed`; a mismatch, a method the block writes and a
+    // mark naming fields are left here.
     if path.in_block || cell.arg != Argument::Absent {
         return Some(Verdict::Unmodelled(
             "a mark or a mismatch for a method the restatement leaves out",

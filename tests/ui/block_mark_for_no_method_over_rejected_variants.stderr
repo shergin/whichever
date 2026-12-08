@@ -1,0 +1,16 @@
+error: `Nothing` holds no payload, so no trait method can be forwarded to it; write it as `Nothing(Payload)`, or forward inherent methods instead, whose body handles it
+  --> tests/ui/block_mark_for_no_method_over_rejected_variants.rs:20:5
+   |
+20 |     Nothing,
+   |     ^^^^^^^
+...
+23 | #[whichever::dispatch]
+   | ---------------------- in this attribute macro expansion
+   |
+   = note: this error originates in the macro `Shape` which comes from the expansion of the attribute macro `whichever::dispatch` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `Grow` has no method `shrink`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method_over_rejected_variants.rs:26:8
+   |
+26 |     fn shrink(&self, by: u64) -> u64;
+   |        ^^^^^^

@@ -1,0 +1,23 @@
+error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method.rs:30:8
+   |
+30 |     fn purge(&self) -> u32;
+   |        ^^^^^
+
+error: `Store` has no method `flush`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method.rs:33:8
+   |
+33 |     fn flush(&self) -> u32;
+   |        ^^^^^
+
+error: `Store` has no method `rename`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method.rs:36:8
+   |
+36 |     fn rename(&self) -> u32 {
+   |        ^^^^^^
+
+error: `Store` has no method `compact`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method.rs:41:8
+   |
+41 |     fn compact(&self) -> u32 {
+   |        ^^^^^^^

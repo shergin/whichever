@@ -1,0 +1,10 @@
+file: macros/src/implement.rs
+breaks: The sentence on a partial block's mark for a method the trait does not have follows the mark's own `#[cfg]`, so a mark under the `#[cfg]` of a method that build compiles out reports nothing, as `docs/decisions/a-mark-for-no-method-is-a-sentence.md` says.
+expect: killed
+witness: path=block-default item=cfg-off
+
+find:
+            quote_spanned! { *site => #(#cfgs)* #sentence }
+replace:
+            let _ = cfgs;
+            quote_spanned! { *site => #sentence }

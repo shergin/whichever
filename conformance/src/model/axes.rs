@@ -367,6 +367,24 @@ axis! {
         /// hold: not in the block in this build, which is read without it
         /// and forwards as `block` does (limits.md).
         BlockBodilessOff = "block-bodiless-off",
+        /// A partial block silent about `m` that holds `#[dispatch(default)]
+        /// fn purge(..);`, a mark for a method the trait does not have: one
+        /// sentence on the method's name, and the impl written without the
+        /// mark (a-mark-for-no-method-is-a-sentence.md).
+        BlockDefaultGone = "block-default-gone",
+        /// The same with `#[dispatch(*)] fn purge(..);`.
+        BlockStarGone = "block-star-gone",
+        /// The same with `#[dispatch(A)] fn purge(..) { .. }`, whose body
+        /// is dropped with the mark.
+        BlockSomeGone = "block-some-gone",
+        /// The same with `#[dispatch(*)] fn mm(..);`, a typo away from `m`,
+        /// which the sentence asks about.
+        BlockStarTypo = "block-star-typo",
+        /// `#[dispatch(default)] fn m(..);` without the `#[cfg]` the trait
+        /// method is under: where that `cfg` does not hold, the mark is
+        /// for a method this build's trait does not have, and is the
+        /// sentence (a-mark-for-no-method-is-a-sentence.md).
+        BlockDefaultUnconditional = "block-default-unconditional",
     }
 }
 

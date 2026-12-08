@@ -157,6 +157,14 @@ and nothing reports it. See
 [Wrap some methods, forward the rest](partial-impl-blocks.md#wrap-some-methods-forward-the-rest)
 for when a hand-written impl is the better tool.
 
+A wrapper may also keep a method at the trait's default on purpose, such
+as a read-only wrapper that refuses `purge` with
+`#[dispatch(default)] fn purge(..);` in its block. That mark is checked
+against the trait. If the trait renames or removes `purge`, you get an
+error on the mark, and the wrapper does not quietly start passing the call
+on. See
+[Keep some methods at the default](partial-impl-blocks.md#keep-some-methods-at-the-default).
+
 ## Spelling: one name, two ways
 
 Here the struct's attribute and the field spell one trait two ways:

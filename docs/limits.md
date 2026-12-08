@@ -391,6 +391,20 @@ A [partial impl block](partial-impl-blocks.md) is a trait impl with
   `cfg` is on.** Where it is off, the invocation is not in the block.
   The block is read without it and forwards as usual, as it does for any
   item of the block that cannot be read.
+- **A mark names a method the trait has.** A marked method is not
+  written into the impl as it stands: the impl is written from the
+  trait's methods, each looked up in the block. So rustc never sees the
+  name on a mark, and a mark for a method the trait renamed or removed
+  would apply to nothing, losing its body and leaving the method you
+  meant forwarded. You get an error on the method's name, with
+  "did you mean" where a method of the trait is a typo away, and the
+  impl is still written without the mark. Correct the name, or drop the
+  mark. For a trait method under `#[cfg]`, see
+  [`#[cfg]`](#cfg). Over a restatement, the trait is the list the
+  restatement gives: drop a `#[dispatch(default)]` for a method it does
+  not list, which is left to the trait's default already, and add a
+  method you mark to forward to the list
+  ([restatements.md](restatements.md#marks-in-a-block-over-a-restatement)).
 
 The `#[cfg]` rules for the other items a block cannot read are under
 [When and where you see the error](#when-and-where-you-see-the-error).
@@ -588,6 +602,19 @@ once, whatever attributes it has. See [options.md](options.md).
   `#[dispatch(mismatch = ..)]`, which travels under the method's `cfg`.
   For another crate's trait, write the enum's attribute twice, under
   `cfg_attr` with the trait's predicate.
+- **A mark in a partial impl block names a method the trait has in this
+  build.** A method the trait declares under a `#[cfg]` that is off is
+  not in that build's trait, so a mark for it names nothing and you get
+  an error on the method's name. Put the mark under the same `#[cfg]` as
+  the trait method, as a hand-written override needs, or rustc gives
+  E0407. When that `#[cfg]` is a feature of the trait's crate, give your
+  crate a feature that turns it on, `purge = ["service/purge"]`, and put
+  the mark under yours. If another crate in the build turns on the trait
+  crate's feature alone, your mark is then compiled out and the method is
+  forwarded; a wrapper that has to keep the method at the default in
+  every build depends on the feature outright and writes the mark
+  without a `#[cfg]`. See
+  [A trait method under `#[cfg]`](partial-impl-blocks.md#a-trait-method-under-cfg).
 - **A trait's items carry at most four distinct `#[cfg]` predicates.**
   The carrier macro is written once per combination of them, so you get
   the error on the fifth. Combine the predicates, or move the items under
@@ -704,8 +731,9 @@ them. These rules decide where and when you see it:
   own `#[cfg]`.** That covers a method without a body and without a
   mark; a mark that does not parse, carries an inherent method's option,
   or stands next to a second mark; `#[dispatch(default)]` on a method
-  with a body; and a macro invocation. Where the `cfg` is off, the block
-  is read without the item and forwards as usual.
+  with a body; a mark on a name the trait does not have; and a macro
+  invocation. Where the `cfg` is off, the block is read without the item
+  and forwards as usual.
 - **A rejected enum is still emitted**, so the derives, `use`s and impl
   blocks around it still compile.
 - **A trait method that cannot be forwarded is still written, with the

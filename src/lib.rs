@@ -1205,6 +1205,19 @@
 //!   [restatement](#traits-from-std-and-other-crates), that is the real
 //!   trait's default.
 //!
+//! **A mark names a method the trait has.** A mark on any other name gets
+//! an error on the method's name, such as "`Store` has no method
+//! `purge_al`, so this mark applies to nothing; did you mean
+//! `purge_all`?". The reason: a marked method is not written into the
+//! impl as it stands, so rustc never sees the name on a mark. Without the
+//! error, a mark for a method the trait renamed or removed would apply to
+//! nothing, its body would be lost, and the method you meant would be
+//! forwarded. The impl is still written, without the mark, so the error
+//! is the only one. This keeps a wrapper honest: a read-only struct that
+//! keeps `purge` at the default with `#[dispatch(default)] fn purge(..);`
+//! gets an error when the trait renames `purge`, and does not start
+//! passing the call on.
+//!
 //! Marks and `#[cfg]`:
 //!
 //! - A mark under `#[cfg]`, `#[dispatch(default)]` included, applies where
@@ -1214,6 +1227,20 @@
 //! - A variant that no method can be forwarded to, such as a unit variant,
 //!   gives an error in the builds in which some method is forwarded to
 //!   every variant, and in no other build.
+//! - A trait method under `#[cfg]` takes its mark under the same `#[cfg]`.
+//!   The block reads the trait of this build, so where the method is
+//!   compiled out, a mark for it names nothing and is the error above. A
+//!   hand-written override needs the same `#[cfg]`, or rustc gives E0407.
+//! - When that `#[cfg]` is a feature of the trait's crate, your crate
+//!   needs a feature of its own that turns it on,
+//!   `purge = ["service/purge"]`, and the mark goes under yours. If
+//!   another crate in the build turns on the trait crate's feature alone,
+//!   your mark is compiled out and the method is forwarded. A wrapper that
+//!   has to keep the method at the default whatever the rest of the build
+//!   does depends on the feature outright, `features = ["purge"]`, and
+//!   writes the mark without a `#[cfg]`.
+//! - The error for a mark follows the mark's own `#[cfg]`: where it is
+//!   off, the mark is not in the block and there is no error.
 //!
 //! ### Attributes on the methods
 //!
@@ -1262,8 +1289,9 @@
 //!   where the `cfg` is on; where it is off, the block is read without it.
 //! - **The same goes for every other item the block cannot read**: a method
 //!   without a body or a mark, a mark that does not parse, a mark with an
-//!   inherent method's option, a mark beside a second mark, and
-//!   `#[dispatch(default)]` on a method with a body.
+//!   inherent method's option, a mark beside a second mark,
+//!   `#[dispatch(default)]` on a method with a body, and a mark on a name
+//!   the trait does not have.
 //! - **Calling the payloads from a method you wrote.** A method you write
 //!   in the block may still need the payloads' result. Have it call an
 //!   inherent `#[dispatch(*, call = name)]` method beside it. That method
@@ -1363,6 +1391,14 @@
 //! - **List the provided methods a payload overrides.** A provided method
 //!   the restatement leaves out keeps the trait's default on the enum,
 //!   whatever the payload overrides.
+//! - **A partial impl block over a restatement marks only the methods it
+//!   lists.** The restatement cannot see the real trait's other methods,
+//!   so a mark for a method it does not list is an error: "the
+//!   restatement of `Write` lists no method `write_vectored`, so this mark
+//!   applies to nothing". Drop a `#[dispatch(default)]` there, since that
+//!   method is left to the trait's default already; for a mark that
+//!   forwards, `*` or a list of variants, add the method to the
+//!   restatement.
 //!
 //! tokio's `AsyncWrite` is the common case for the last rule. Its streams
 //! take every buffer in one `poll_write_vectored` call. A restatement of
@@ -1491,6 +1527,9 @@
 //! on the block reports nothing: the lint does not look at an impl a macro
 //! writes, and the generated impl holds every method anyway. When every
 //! new method has to be looked at, write the impl by hand under that lint.
+//! A method the struct keeps at the trait's default on purpose, with
+//! `#[dispatch(default)]` in the block, is checked against the trait: a
+//! rename or a removal is an error on the mark, not a silent forward.
 //!
 //! What is different from an enum:
 //!
@@ -1814,6 +1853,12 @@
 //!   items out in the block. One under `#[cfg]` is an error where the `cfg`
 //!   is on. Where it is off, the block is read without it, as it is without
 //!   any item under `#[cfg]` that cannot be read.
+//! - **A mark names a method the trait has in this build.** A mark on any
+//!   other name is an error on the method's name, since rustc never sees
+//!   it and the method meant would be forwarded. A trait method under
+//!   `#[cfg]` takes its mark under the same `#[cfg]`; over a restatement,
+//!   the trait is the list the restatement gives. See
+//!   [Write a method, or mark it](#write-a-method-or-mark-it).
 //!
 //! ### Structs and conversions
 //!

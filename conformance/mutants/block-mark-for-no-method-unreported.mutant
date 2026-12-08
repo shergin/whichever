@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: A partial block's mark for a method the trait does not have is one sentence on the method's name, and the impl is written without it, as `docs/decisions/a-mark-for-no-method-is-a-sentence.md` and `docs/limits.md` say.
+expect: killed
+witness: path=block-star-gone
+witness: qual=provided path=block-default decl=remote-base
+
+find:
+            if methods.contains(name) {
+replace:
+            if !name.is_empty() {
