@@ -48,6 +48,7 @@ members = [
     "macros",
     "smoke/traits",
     "smoke/enums",
+    "smoke/forward",
     "smoke/renamed",
     "smoke/no_std",
     "benchmarks",

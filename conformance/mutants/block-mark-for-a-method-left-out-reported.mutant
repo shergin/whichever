@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: A partial block's mark for a method the carrier names as left out of this build is passed over without a word, as `docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md` says.
+expect: killed
+witness: path=block-default-unconditional item=cfg-off
+witness: path=block-default-unconditional item=cfg-off home=crate
+
+find:
+            if signatures.compiles_out(name) {
+replace:
+            if signatures.compiles_out(name) && name.is_empty() {

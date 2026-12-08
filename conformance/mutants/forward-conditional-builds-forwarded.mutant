@@ -1,0 +1,10 @@
+file: macros/src/items.rs
+breaks: A partial block that gives `forward(..)` forwards what the list names and what it marks and nothing else, so in the builds an item under a `#[cfg]` leaves, a method the list does not name is the trait's default and a required one is one sentence there, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=block-forward-written-off
+witness: qual=provided path=block-forward-written-off
+
+find:
+                Some(leftover) if unlisted => {
+replace:
+                Some(leftover) if false && unlisted => {

@@ -205,6 +205,12 @@ pub fn write_subject(writer: &mut Writer, context: &Context) {
         )),
         (true, false) => writer.line("#[whichever::dispatch]"),
         (false, stacked) => {
+            // The list a partial block takes, on the subject's own
+            // attribute, is its sentence.
+            if context.path.forward.is_some_and(|list| list.on_subject) {
+                let entries = context.cell.forward_entries();
+                arguments.push(format!("forward({})", entries.join(", ")));
+            }
             writer.line(format!("#[whichever::dispatch({})]", arguments.join(", ")));
             if stacked {
                 writer.anchor(Anchor::OtherAttribute.name());
@@ -345,9 +351,10 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
         writer.blank();
     }
     writer.anchor(Anchor::BlockAttribute.name());
-    match options.is_empty() {
-        true => writer.line("#[whichever::dispatch]"),
-        false => writer.line(format!("#[whichever::dispatch({})]", options.join(", "))),
+    match (options.is_empty(), context.path.forward) {
+        (_, Some(_)) => write_forward_attribute(writer, context, options),
+        (true, None) => writer.line("#[whichever::dispatch]"),
+        (false, None) => writer.line(format!("#[whichever::dispatch({})]", options.join(", "))),
     }
     writer.anchor(Anchor::BlockHeader.name());
     writer.open(format!(
@@ -390,11 +397,21 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
             writer.close("}");
         }
     }
+    // A method written in full under a `cfg` that does not hold accounts
+    // for its name beside a list, in this build too, where it is forwarded
+    // if the list names it and left to the trait's default otherwise. A
+    // sentence about the builds it leaves is on the method's name.
+    if context.path.forward.is_some_and(|list| list.written_off) {
+        write_beside(writer, context, None, Some("any()"));
+    }
     // A mark for a method the trait does not have is reported on the
     // method's name, and the impl is written without it, so its body is
     // never compiled.
     if let Some(unclaimed) = context.path.unclaimed {
         writer.anchor(Anchor::BlockMethod.name());
+        if let Some(predicate) = unclaimed.cfg {
+            writer.line(format!("#[cfg({predicate})]"));
+        }
         writer.line(format!("#[dispatch({})]", unclaimed.mark));
         let signature = context.signature_with(Site::Impl, context.node, unclaimed.name);
         writer.anchor(Anchor::BlockSignature.name());
@@ -487,6 +504,35 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
         write_beside(writer, context, Some(mark), cfg);
     }
     writer.close("}");
+}
+
+/// Writes a partial block's attribute with its list of the methods it
+/// forwards as they are, over several lines, so that the `forward`
+/// keyword, which a sentence about the list as a whole is on, and the last
+/// entry, which a sentence about an entry is on, have lines of their own:
+/// "The list may run over many lines" (partial-impl-blocks.md).
+fn write_forward_attribute(writer: &mut Writer, context: &Context, options: &[String]) {
+    writer.open("#[whichever::dispatch(");
+    for option in options {
+        writer.line(format!("{option},"));
+    }
+    let entries = context.cell.forward_entries();
+    writer.anchor(Anchor::BlockForward.name());
+    if entries.is_empty() {
+        writer.line("forward()");
+    } else {
+        writer.open("forward(");
+        for (index, entry) in entries.iter().enumerate() {
+            if index + 1 == entries.len() {
+                writer.anchor(Anchor::BlockEntry.name());
+                writer.line(*entry);
+            } else {
+                writer.line(format!("{entry},"));
+            }
+        }
+        writer.close(")");
+    }
+    writer.close(")]");
 }
 
 /// Writes the second item named `m` a partial block holds: a mark, or the

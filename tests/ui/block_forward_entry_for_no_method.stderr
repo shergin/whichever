@@ -1,0 +1,5 @@
+error: `Store` has no method `wipe`, so `forward(..)` has nothing to forward by that name; name a method of the trait, or drop the entry
+  --> tests/ui/block_forward_entry_for_no_method.rs:21:37
+   |
+21 | #[whichever::dispatch(forward(name, wipe))]
+   |                                     ^^^^

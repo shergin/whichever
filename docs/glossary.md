@@ -91,8 +91,9 @@ Boxed(Box<Square>),
 ## Carrier macro
 
 The hidden `macro_rules!` macro that `#[dispatchable]` leaves next to the
-trait. It holds the trait's signatures and the attributes the generated
-items carry, and nothing else: no default body, no doc comment, no bound.
+trait. It holds the trait's signatures, the attributes the generated
+items carry and the names of the methods a build of the trait leaves
+out, and nothing else: no default body, no doc comment, no bound.
 It has the trait's name, so `use shapes::Shape;` imports both, and that
 is how an enum in another crate reaches the trait. For a `pub` trait it
 is exported at the crate root. See [Compatibility][compatibility].
@@ -119,7 +120,9 @@ A trait impl block with `#[dispatch]` on it, where you write some of the
 trait's items and the rest are forwarded. It is how the enum gets a
 method without a receiver, such as a constructor, or a method it handles
 differently from every payload. The block is the impl, so the enum does
-not list that trait in its own attribute. See [Partial impl
+not list that trait in its own attribute. With `forward(..)` on its
+attribute, the block also lists the methods it forwards as they are,
+and then has to account for every method of the trait. See [Partial impl
 blocks][partial-impl-blocks].
 
 ## Inherent block

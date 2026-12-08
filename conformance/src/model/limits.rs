@@ -129,8 +129,7 @@ pub enum Limit {
     /// A partial block's mark on a restated trait's method the
     /// restatement does not list.
     MarkForUnlistedMethod,
-    /// A partial block's mark on a method the trait does not have in the
-    /// build the mark is in.
+    /// A partial block's mark on a method the trait has in no build.
     MarkForNoMethod,
     /// A partial block's mark beside a method of its name the block writes
     /// in full without a `#[cfg]`.
@@ -138,6 +137,22 @@ pub enum Limit {
     /// A partial block's `#[dispatch(default)]` under the very `#[cfg]` a
     /// method of its name the block writes in full is under.
     MarkBesideWrittenUnderCfg,
+    /// The methods a partial block that gives `forward(..)` neither
+    /// writes, marks nor lists.
+    ForwardUnaccounted,
+    /// An entry of `forward(..)` naming no method of the trait.
+    ForwardEntryForNoMethod,
+    /// An entry of `forward(..)` given a second time.
+    ForwardEntryTwice,
+    /// An entry of `forward(..)` for a method the block writes or marks
+    /// as well.
+    ForwardEntryHeld,
+    /// `forward(..)` on the subject's own attribute.
+    ForwardOnSubject,
+    /// A required method a partial block that gives `forward(..)` holds
+    /// under a `#[cfg]` only and does not list, in the builds the item
+    /// leaves.
+    ForwardConditionalWithoutDefault,
 }
 
 /// The way out of [`Limit::StarOverUnforwardable`] for a method that holds
@@ -164,6 +179,16 @@ pub const ARM_IN_BODY_CASE: &str = "own_arms_over_a_variant_the_method_refuses";
 /// `block_mark_for_a_method_a_restatement_does_not_list` spells it after
 /// the method's name; the entry's is that of `#[dispatch(default)]`.
 pub const LIST_THE_METHOD: &str = "there to forward it";
+
+/// The way out of [`Limit::ForwardEntryForNoMethod`] where a method's name
+/// is a typo away, as the snapshot `block_forward_entry_misspelt` spells it
+/// before the name; over a restatement it is [`LIST_THE_METHOD`], as the
+/// snapshot `block_forward_entry_a_restatement_does_not_list` spells it.
+pub const DID_YOU_MEAN: &str = "did you mean";
+
+/// The `tests/ui` case that pins
+/// [`Limit::ForwardConditionalWithoutDefault`].
+pub const FORWARD_CONDITIONAL_CASE: &str = "block_forward_required_method_held_under_a_cfg_only";
 
 /// A catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +237,8 @@ impl Limit {
         Limit::MismatchForAbsentMethod,
         Limit::MethodRouteOnMutSelf,
         Limit::UnsuppliedType,
+        // Before `DefaultWithoutDefault`, whose needle it holds too.
+        Limit::ForwardConditionalWithoutDefault,
         Limit::DefaultWithoutDefault,
         Limit::BodyNeverRuns,
         Limit::StarOverUnforwardable,
@@ -241,6 +268,13 @@ impl Limit {
         Limit::IntoRepeated,
         Limit::MarkUnderCfgAttr,
         Limit::NoFieldMarked,
+        // Before `MarkForUnlistedMethod`, whose needle the sentence of an
+        // entry over a restatement holds too.
+        Limit::ForwardUnaccounted,
+        Limit::ForwardEntryForNoMethod,
+        Limit::ForwardEntryTwice,
+        Limit::ForwardEntryHeld,
+        Limit::ForwardOnSubject,
         // Before `MarkForNoMethod`, whose needle a restatement's sentence
         // and the sentences of a mark beside the written method hold too.
         Limit::MarkForUnlistedMethod,
@@ -566,6 +600,43 @@ impl Limit {
                 "is written in full in this block under the same `#[cfg]`",
                 "block_mark_beside_the_written_method_under_cfg",
             ),
+            // The impl is written either way, forwarding what the block
+            // does not hold, so each sentence of the list stands alone
+            // (a-block-may-account-for-every-method.md).
+            Limit::ForwardUnaccounted => entry(
+                "forward-unaccounted",
+                "that this block does not write, mark or list",
+                "block_forward_leaving_a_method_out",
+            ),
+            Limit::ForwardEntryForNoMethod => entry(
+                "forward-entry-for-no-method",
+                "so `forward(..)` has nothing to forward by that name",
+                "block_forward_entry_for_no_method",
+            ),
+            Limit::ForwardEntryTwice => entry(
+                "forward-entry-twice",
+                "is listed twice in `forward(..)`",
+                "block_forward_entry_listed_twice",
+            ),
+            Limit::ForwardEntryHeld => entry(
+                "forward-entry-held",
+                "so it is the block's in every build and `forward(..)` has none to forward it in",
+                "block_forward_entry_written_as_well",
+            ),
+            // The method's body in the builds the item leaves, the impl
+            // whole beside it.
+            Limit::ForwardConditionalWithoutDefault => entry(
+                "forward-conditional-without-default",
+                "and this block holds it under a `#[cfg]` only, so the other builds have nothing for it",
+                FORWARD_CONDITIONAL_CASE,
+            ),
+            // The option is taken off, and the impl is the one the
+            // attribute writes.
+            Limit::ForwardOnSubject => entry(
+                "forward-on-subject",
+                "lists the methods a partial impl block forwards as they are, and goes on the block's attribute",
+                "forward_on_an_enums_own_attribute",
+            ),
         };
         let (way_out, tail) = match self {
             Limit::Receiver => ("a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`", false),
@@ -657,15 +728,34 @@ impl Limit {
                 "a method it does not list is left to the trait's default without a mark",
                 false,
             ),
-            Limit::MarkForNoMethod => (
-                "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`",
-                false,
-            ),
+            // A method the trait has in another build is named by its
+            // carrier and passed over, so a name that reaches the sentence
+            // is in no build of the trait
+            // (the-carrier-names-the-methods-a-build-leaves-out.md).
+            Limit::MarkForNoMethod => ("name a method of the trait, or drop the mark", false),
             Limit::MarkBesideWritten => (
                 "drop the mark or the method, or put the method under a `#[cfg]` the mark is not under",
                 false,
             ),
             Limit::MarkBesideWrittenUnderCfg => ("drop the mark or the method", false),
+            // The singular asks to "list it", the plural to "list each";
+            // the rest of the way out is the same.
+            Limit::ForwardUnaccounted => (
+                "to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`",
+                false,
+            ),
+            // Where a name is a typo away, the way out asks about it, and
+            // over a restatement it asks for the method in the list
+            // (`wording`).
+            Limit::ForwardEntryForNoMethod => ("name a method of the trait, or drop the entry", false),
+            Limit::ForwardEntryTwice => ("list it once", false),
+            Limit::ForwardEntryHeld => ("drop it from the list", false),
+            // The subject's word is among the names (`wording`).
+            Limit::ForwardOnSubject => ("own attribute forwards every method of the trait", false),
+            Limit::ForwardConditionalWithoutDefault => (
+                "list it in `forward(..)` to forward it there, or write it for them too",
+                false,
+            ),
         };
         Entry {
             way_out,
@@ -707,7 +797,12 @@ impl Limit {
             | Limit::MarkForUnlistedMethod
             | Limit::MarkForNoMethod
             | Limit::MarkBesideWritten
-            | Limit::MarkBesideWrittenUnderCfg => false,
+            | Limit::MarkBesideWrittenUnderCfg
+            | Limit::ForwardUnaccounted
+            | Limit::ForwardEntryForNoMethod
+            | Limit::ForwardEntryTwice
+            | Limit::ForwardEntryHeld
+            | Limit::ForwardOnSubject => false,
             Limit::ArmNamingNoVariant
             | Limit::FieldElsewhere
             | Limit::TwoFieldsNamed
@@ -731,7 +826,8 @@ impl Limit {
             | Limit::BodyNeverRuns
             | Limit::BodyAroundItsMatch
             | Limit::StarOverUnforwardable
-            | Limit::SizedOnObject => true,
+            | Limit::SizedOnObject
+            | Limit::ForwardConditionalWithoutDefault => true,
         }
     }
 
@@ -752,7 +848,8 @@ impl Limit {
             | Limit::ArmsBesideSelfArgument
             | Limit::ArmsMatchedByPlace
             | Limit::FieldElsewhere
-            | Limit::TwoFieldsNamed => true,
+            | Limit::TwoFieldsNamed
+            | Limit::ForwardConditionalWithoutDefault => true,
             // The variants a mark of `*` names are forwarded, each arm
             // carrying a sentence of its own, beside the one on the mark.
             Limit::StarOverUnforwardable
@@ -795,7 +892,12 @@ impl Limit {
             | Limit::MarkForUnlistedMethod
             | Limit::MarkForNoMethod
             | Limit::MarkBesideWritten
-            | Limit::MarkBesideWrittenUnderCfg => false,
+            | Limit::MarkBesideWrittenUnderCfg
+            | Limit::ForwardUnaccounted
+            | Limit::ForwardEntryForNoMethod
+            | Limit::ForwardEntryTwice
+            | Limit::ForwardEntryHeld
+            | Limit::ForwardOnSubject => false,
         }
     }
 
@@ -893,6 +995,10 @@ pub enum Anchor {
     BlockHeader,
     /// The macro invocation in a partial impl block.
     BlockInvocation,
+    /// The `forward` keyword of a block's `forward(..)`.
+    BlockForward,
+    /// The last entry of a block's `forward(..)`.
+    BlockEntry,
     /// The arm of the method's own body under `*` that names no variant.
     Arm,
     /// The declaration of the trait's generic associated type, in the
@@ -916,6 +1022,8 @@ impl Anchor {
             Anchor::BlockAttribute => String::from("block-attribute"),
             Anchor::BlockHeader => String::from("block-header"),
             Anchor::BlockInvocation => String::from("block-invocation"),
+            Anchor::BlockForward => String::from("block-forward"),
+            Anchor::BlockEntry => String::from("block-entry"),
             Anchor::Arm => String::from("arm"),
             Anchor::Associated => String::from("associated"),
             Anchor::Anywhere => String::from("anywhere"),
@@ -1038,6 +1146,43 @@ mod tests {
             .find(|line| line.contains("did you mean"))
             .expect("the way out is on a line of its snapshot");
         assert_eq!(Limit::of_message(line), Some(Limit::MarkForNoMethod));
+    }
+
+    #[test]
+    fn the_ways_out_of_an_entry_for_no_method_are_pinned_by_their_cases() {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/ui");
+        let read = |case: &str| {
+            let path = ui.join(format!("{case}.stderr"));
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        };
+        for (case, way_out) in [
+            ("block_forward_entry_misspelt", DID_YOU_MEAN),
+            (
+                "block_forward_entry_a_restatement_does_not_list",
+                LIST_THE_METHOD,
+            ),
+        ] {
+            let stderr = read(case);
+            let line = stderr
+                .lines()
+                .find(|line| line.contains(way_out))
+                .expect("the way out is on a line of its snapshot");
+            assert_eq!(
+                Limit::of_message(line),
+                Some(Limit::ForwardEntryForNoMethod),
+                "{case}"
+            );
+        }
+        // The plural asks to list each method, and the struct's own
+        // attribute is named as the struct's.
+        let several = read("block_forward_leaving_three_methods_out");
+        assert!(several.contains("list each"));
+        assert!(several.contains(Limit::ForwardUnaccounted.entry().way_out));
+        let held = read("block_forward_entry_marked_as_well");
+        assert!(held.contains("is marked in this block without a `#[cfg]`"));
+        let on_struct = read("struct_forward_on_its_own_attribute");
+        assert!(on_struct.contains("the struct's own attribute forwards every method"));
     }
 
     #[test]

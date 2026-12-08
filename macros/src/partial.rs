@@ -12,7 +12,7 @@ use syn::{
 
 use crate::builds::{Builds, Predicate};
 use crate::marked::{BlockItem, Marked};
-use crate::options::{closest, ForwardingOptions, TraitMark};
+use crate::options::{closest, listed, ForwardList, ForwardingOptions, TraitMark};
 use crate::signatures::Signatures;
 use crate::subject::cfg_attributes;
 use crate::words::Words;
@@ -124,9 +124,13 @@ impl PartialBlock {
     /// is written when the trait's method of its name is, so a mark that
     /// names no method would be dropped, body and all, where rustc refuses
     /// the same method written in full. The trait is the one this build
-    /// has: a method it declares under a `#[cfg]` that does not hold is not
-    /// in it, and nothing here tells such a method from a name the trait
-    /// never had, so the sentence names the way around. It stands where the
+    /// has. A method it declares under a `#[cfg]` that does not hold is not
+    /// in it, and the carrier names such a method: a mark for one is right,
+    /// has nothing to apply to in this build, and is passed over, so that a
+    /// block marks a method under a feature of the trait's crate without
+    /// knowing whether the feature is on. A carrier written before it named
+    /// them cannot tell such a method from a name the trait never had, and
+    /// its sentence names the way around. A sentence stands where the
     /// mark's own `#[cfg]` holds, as the mark does. A restatement lists the
     /// methods it forwards and cannot see the rest of the real trait, so
     /// its sentence speaks of the list.
@@ -136,6 +140,8 @@ impl PartialBlock {
         trait_ident: &Ident,
     ) -> Vec<(Vec<Attribute>, Error)> {
         let methods = method_names(signatures);
+        // A name may be a typo of a method the trait has in another build.
+        let left_out = signatures.left_out();
         let restated = signatures.remote.is_some();
         let head = |name: &str| {
             if restated {
@@ -149,11 +155,17 @@ impl PartialBlock {
             if methods.contains(name) {
                 continue;
             }
-            let near = closest(name, methods.iter().map(String::as_str));
+            if signatures.compiles_out(name) {
+                continue;
+            }
+            let near = closest(name, methods.iter().chain(&left_out).map(String::as_str));
             for mark in marks {
                 let hint = match (near, restated, mark) {
                     (Some(near), ..) => format!("did you mean `{near}`?"),
-                    (None, false, _) => "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`".to_owned(),
+                    (None, false, _) if signatures.names_what_it_leaves_out() => {
+                        "name a method of the trait, or drop the mark".to_owned()
+                    }
+                    (None, false, _) => "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`".to_owned(),
                     (None, true, BlockMethod::Default { .. }) => "a method it does not list is left to the trait's default without a mark".to_owned(),
                     (None, true, BlockMethod::Forwarded(_)) => {
                         format!("list `{name}` there to forward it")
@@ -210,6 +222,110 @@ impl PartialBlock {
             }
         }
         sentences
+    }
+
+    /// Returns the sentences of a block that lists the methods it forwards
+    /// as they are, `forward(..)`. Such a block accounts for every method
+    /// of the trait: each is written in the block, marked in it or named in
+    /// the list, so that a method the trait gains is one sentence on the
+    /// list, naming every such method, and not a forward nobody looked at.
+    /// An entry is reported on its own name when it is given twice, when
+    /// the block writes or marks the method as well, which says otherwise,
+    /// and when it names no method of the trait. A method is accounted for
+    /// by its name alone: an item under a `#[cfg]` accounts for it in the
+    /// builds that leave the item out too, so that a feature another crate
+    /// turns on makes no method missing. What those builds do is the
+    /// list's to say, see `ItemWriter::plans`: an entry beside an item
+    /// under a `#[cfg]` forwards the method there, and only an entry
+    /// beside an item of every build, which leaves it no build, is
+    /// reported. An entry for a method the carrier leaves out is right and
+    /// is passed over, as a mark for one is. The trait is the one this
+    /// build has, and a restatement's is its list.
+    pub(crate) fn unaccounted(
+        &self,
+        list: &ForwardList,
+        signatures: &Signatures,
+        trait_ident: &Ident,
+    ) -> Vec<Error> {
+        let methods = method_names(signatures);
+        let restated = signatures.remote.is_some();
+        let accounted = |name: &str| {
+            self.written.get(name).is_some_and(|written| written.method)
+                || !self.marked(name).is_empty()
+        };
+        // How the block holds the method in every build, when it does.
+        let held = |name: &str| {
+            let written = self
+                .written
+                .get(name)
+                .is_some_and(|written| written.method && written.builds.is_every());
+            if written {
+                Some("written")
+            } else if self.marked(name).iter().any(|mark| mark.cfgs().is_empty()) {
+                Some("marked")
+            } else {
+                None
+            }
+        };
+        let mut errors = vec![];
+        let mut entries: Vec<String> = vec![];
+        for entry in &list.names {
+            let name = entry.to_string();
+            if entries.contains(&name) {
+                errors.push(Error::new(
+                    entry.span(),
+                    format!("`{name}` is listed twice in `forward(..)`; list it once"),
+                ));
+                continue;
+            }
+            entries.push(name.clone());
+            if !methods.contains(&name) {
+                if signatures.compiles_out(&name) {
+                    continue;
+                }
+                let head = if restated {
+                    format!("the restatement of `{trait_ident}` lists no method `{name}`")
+                } else {
+                    format!("`{trait_ident}` has no method `{name}`")
+                };
+                let left_out = signatures.left_out();
+                let hint = match closest(&name, methods.iter().chain(&left_out).map(String::as_str)) {
+                    Some(near) => format!("did you mean `{near}`?"),
+                    None if restated => format!("list `{name}` there to forward it"),
+                    None if signatures.names_what_it_leaves_out() => {
+                        "name a method of the trait, or drop the entry".to_owned()
+                    }
+                    None => "a method under a `#[cfg]` that does not hold in this build is marked in the block under that `#[cfg]`, until the trait's crate is built with this `whichever`".to_owned(),
+                };
+                errors.push(Error::new(
+                    entry.span(),
+                    format!("{head}, so `forward(..)` has nothing to forward by that name; {hint}"),
+                ));
+                continue;
+            }
+            if let Some(held) = held(&name) {
+                errors.push(Error::new(
+                    entry.span(),
+                    format!("`{name}` is {held} in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list"),
+                ));
+            }
+        }
+        let missing: Vec<String> = methods
+            .into_iter()
+            .filter(|name| !entries.contains(name) && !accounted(name))
+            .collect();
+        match missing.as_slice() {
+            [] => {}
+            [name] => errors.push(Error::new(
+                list.key.span(),
+                format!("`{name}` is a method of `{trait_ident}` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`"),
+            )),
+            names => errors.push(Error::new(
+                list.key.span(),
+                format!("{} are methods of `{trait_ident}` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list each to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`", listed(names)),
+            )),
+        }
+        errors
     }
 }
 
@@ -297,6 +413,9 @@ fn unread_invocation(invocation: &ImplItemMacro) -> Error {
 pub(crate) struct Written {
     pub(crate) builds: Builds,
     pub(crate) span: Span,
+    /// Where the first item of the name is named, for a message about
+    /// that item alone.
+    pub(crate) name: Span,
     /// Whether the first item of the name is a method, which a mark of
     /// that name stands beside; an associated type or const is in another
     /// namespace or cannot share the name.
@@ -310,9 +429,16 @@ impl Written {
     /// Returns the record of `item`, the first of its name, written under
     /// `attributes`.
     fn of(item: &ImplItem, attributes: &[Attribute]) -> Self {
+        let name = match item {
+            ImplItem::Fn(function) => function.sig.ident.span(),
+            ImplItem::Type(assoc) => assoc.ident.span(),
+            ImplItem::Const(constant) => constant.ident.span(),
+            _ => item.span(),
+        };
         Self {
             builds: Builds::of(attributes),
             span: item.span(),
+            name,
             method: matches!(item, ImplItem::Fn(_)),
             predicates: Predicate::of(attributes)
                 .iter()
@@ -615,8 +741,11 @@ mod tests {
         );
     }
 
+    /// The carried `Store` of a carrier that names what it leaves out,
+    /// here nothing.
     fn store(remote: Option<syn::Path>) -> Signatures {
         Signatures {
+            absent: Some(vec![]),
             item: parse_quote! {
                 trait Store {
                     fn get(&self) -> u32;
@@ -641,8 +770,34 @@ mod tests {
             .collect()
     }
 
+    /// The carried `Store` of a carrier that leaves the methods `absent`
+    /// names out of this build.
+    fn store_without(absent: &[&str]) -> Signatures {
+        let absent = absent
+            .iter()
+            .map(|name| Ident::new(name, Span::call_site()))
+            .collect();
+        Signatures {
+            absent: Some(absent),
+            ..store(None)
+        }
+    }
+
+    /// The carried `Store` of a carrier written before carriers named what
+    /// they leave out.
+    fn older_store() -> Signatures {
+        Signatures {
+            absent: None,
+            ..store(None)
+        }
+    }
+
     fn far(name: &str) -> String {
-        format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`")
+        format!("`Store` has no method `{name}`, so this mark applies to nothing; name a method of the trait, or drop the mark")
+    }
+
+    fn far_behind_an_older_carrier(name: &str) -> String {
+        format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`")
     }
 
     #[test]
@@ -718,6 +873,81 @@ mod tests {
             vec![
                 (vec![quote!(#[cfg(unix)]).to_string()], far("wipe")),
                 (vec![quote!(#[cfg(not(unix))]).to_string()], far("wipe")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_for_a_method_the_carrier_leaves_out_is_passed_over() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compact(&self) -> u32;
+                    #[dispatch(*)]
+                    fn vacuum(&self) -> u32;
+                    #[cfg(unix)]
+                    #[dispatch(Disk)]
+                    fn vacuum(&self) -> u32 { 1 }
+                    #[dispatch(*)]
+                    fn wipe(&self) -> u32;
+                }
+            },
+            &store_without(&["compact", "vacuum"]),
+        );
+        assert_eq!(sentences, vec![(vec![], far("wipe"))]);
+    }
+
+    #[test]
+    fn a_name_near_a_method_the_carrier_leaves_out_names_the_method() {
+        // The trait has `compact` in another build, so a mark of a name near
+        // it is a misspelling of it, though this build lacks the method.
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compactt(&self) -> u32;
+                }
+            },
+            &store_without(&["compact"]),
+        );
+        assert_eq!(
+            sentences,
+            vec![(
+                vec![],
+                "`Store` has no method `compactt`, so this mark applies to nothing; did you mean `compact`?".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn behind_an_older_carrier_a_mark_for_no_method_names_the_cfg_way_around() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compact(&self) -> u32;
+                    #[cfg(unix)]
+                    #[dispatch(*)]
+                    fn wipe(&self) -> u32;
+                    #[dispatch(*)]
+                    fn gte(&self) -> u32;
+                }
+            },
+            &older_store(),
+        );
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![], far_behind_an_older_carrier("compact")),
+                (
+                    vec![quote!(#[cfg(unix)]).to_string()],
+                    far_behind_an_older_carrier("wipe")
+                ),
+                (
+                    vec![],
+                    "`Store` has no method `gte`, so this mark applies to nothing; did you mean `get`?".to_owned()
+                ),
             ]
         );
     }
@@ -1043,5 +1273,337 @@ mod tests {
         assert_eq!(followed(&block, "wipe"), vec![("default", vec![])]);
         assert_eq!(followed(&block, "flush"), vec![("forwarded", vec![unix])]);
         assert!(followed(&block, "missing").is_empty());
+    }
+
+    /// The carried `Store` of a decorator's trait, with an associated type
+    /// and const, which `forward(..)` does not speak of, and a method
+    /// without a receiver, which it does.
+    fn ledger(absent: Option<&[&str]>) -> Signatures {
+        Signatures {
+            absent: absent.map(|absent| {
+                absent
+                    .iter()
+                    .map(|name| Ident::new(name, Span::call_site()))
+                    .collect()
+            }),
+            item: parse_quote! {
+                trait Store {
+                    type Error;
+                    const LIMIT: u32;
+                    fn get(&self) -> u32;
+                    fn audit(&self) -> u32 { 0 }
+                    fn rotate(&self) -> u32 { 0 }
+                    fn kinds() -> u32 { 1 }
+                }
+            },
+            remote: None,
+            provided: vec![],
+        }
+    }
+
+    /// The sentences of `block` with the attribute `forward(list)` over
+    /// `signatures`, in the order they come.
+    fn accounted(block: ItemImpl, list: &str, signatures: &Signatures) -> Vec<String> {
+        let options: crate::options::TraitOptions =
+            syn::parse_str(&format!("forward({list})")).expect("a forward list");
+        let list = options.forward.expect("a forward list");
+        read(block)
+            .unaccounted(&list, signatures, &parse_quote!(Store))
+            .into_iter()
+            .map(|error| error.to_string())
+            .collect()
+    }
+
+    fn not_accounted(names: &str, one: bool) -> String {
+        if one {
+            format!("{names} is a method of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`")
+        } else {
+            format!("{names} are methods of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list each to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`")
+        }
+    }
+
+    fn nothing_to_forward(name: &str, hint: &str) -> String {
+        format!("`Store` has no method `{name}`, so `forward(..)` has nothing to forward by that name; {hint}")
+    }
+
+    fn held_as_well(name: &str, held: &str) -> String {
+        format!("`{name}` is {held} in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list")
+    }
+
+    #[test]
+    fn a_block_that_writes_marks_or_lists_every_method_is_accounted_for() {
+        let written_and_marked: ItemImpl = parse_quote! {
+            impl Store for Any {
+                type Error = u8;
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn audit(&self) -> u32;
+                #[dispatch(*)]
+                fn rotate(&self) -> u32;
+                #[dispatch(default)]
+                fn kinds() -> u32;
+            }
+        };
+        let sentences = accounted(written_and_marked, "", &ledger(Some(&[])));
+        assert!(sentences.is_empty(), "{sentences:?}");
+        let listed: ItemImpl = parse_quote!(impl Store for Any {});
+        let sentences = accounted(listed, "get, audit, rotate, kinds", &ledger(Some(&[])));
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn the_methods_not_accounted_for_are_one_sentence_naming_them_all() {
+        let one: ItemImpl = parse_quote! {
+            impl Store for Any {
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn rotate(&self) -> u32;
+            }
+        };
+        assert_eq!(
+            accounted(one, "kinds", &ledger(Some(&[]))),
+            vec![not_accounted("`audit`", true)]
+        );
+        let two: ItemImpl = parse_quote! {
+            impl Store for Any {
+                fn get(&self) -> u32 { 1 }
+            }
+        };
+        assert_eq!(
+            accounted(two, "kinds", &ledger(Some(&[]))),
+            vec![not_accounted("`audit` and `rotate`", false)]
+        );
+        // A method without a receiver counts like any other, and the
+        // methods come in the trait's order.
+        let none: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(none, "", &ledger(Some(&[]))),
+            vec![not_accounted("`get`, `audit`, `rotate` and `kinds`", false)]
+        );
+    }
+
+    #[test]
+    fn a_bad_entry_is_a_sentence_of_its_own_before_the_methods_left_out() {
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn rotate(&self) -> u32;
+            }
+        };
+        assert_eq!(
+            accounted(
+                block,
+                "kinds, wipe, get, adit, kinds, rotate",
+                &ledger(Some(&[]))
+            ),
+            vec![
+                nothing_to_forward("wipe", "name a method of the trait, or drop the entry"),
+                held_as_well("get", "written"),
+                nothing_to_forward("adit", "did you mean `audit`?"),
+                "`kinds` is listed twice in `forward(..)`; list it once".to_owned(),
+                held_as_well("rotate", "marked"),
+                not_accounted("`audit`", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entry_given_twice_is_told_once_per_repetition() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        let twice = "`get` is listed twice in `forward(..)`; list it once".to_owned();
+        assert_eq!(
+            accounted(
+                block,
+                "get, audit, get, rotate, kinds, get",
+                &ledger(Some(&[]))
+            ),
+            vec![twice.clone(), twice]
+        );
+    }
+
+    #[test]
+    fn a_mark_with_a_body_and_a_forwarding_mark_are_marks() {
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                #[dispatch(Disk)]
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(*)]
+                fn audit(&self) -> u32;
+            }
+        };
+        assert_eq!(
+            accounted(block, "get, audit, rotate, kinds", &ledger(Some(&[]))),
+            vec![
+                held_as_well("get", "marked"),
+                held_as_well("audit", "marked")
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entry_for_a_method_the_carrier_leaves_out_is_passed_over() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        let sentences = accounted(
+            block,
+            "get, audit, rotate, kinds, compact, vacuum",
+            &ledger(Some(&["compact", "vacuum"])),
+        );
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn a_method_the_carrier_leaves_out_needs_no_entry() {
+        // The trait has no `compact` in this build, so nothing forwards it,
+        // and the block needs say nothing of it.
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        let sentences = accounted(
+            block,
+            "get, audit, rotate, kinds",
+            &ledger(Some(&["compact"])),
+        );
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn an_entry_near_a_method_the_carrier_leaves_out_names_the_method() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(
+                block,
+                "get, audit, rotate, kinds, compactt",
+                &ledger(Some(&["compact"]))
+            ),
+            vec![nothing_to_forward("compactt", "did you mean `compact`?")]
+        );
+    }
+
+    #[test]
+    fn behind_an_older_carrier_an_entry_for_no_method_names_the_cfg_way_around() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(block, "get, audit, rotate, kinds, compact, gte", &ledger(None)),
+            vec![
+                nothing_to_forward(
+                    "compact",
+                    "a method under a `#[cfg]` that does not hold in this build is marked in the block under that `#[cfg]`, until the trait's crate is built with this `whichever`"
+                ),
+                nothing_to_forward("gte", "did you mean `get`?"),
+            ]
+        );
+    }
+
+    #[test]
+    fn over_a_restatement_an_entry_speaks_of_the_list() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(block, "get, purge_all, wipe, purge_al", &store(Some(parse_quote!(real::Store)))),
+            vec![
+                "the restatement of `Store` lists no method `wipe`, so `forward(..)` has nothing to forward by that name; list `wipe` there to forward it".to_owned(),
+                "the restatement of `Store` lists no method `purge_al`, so `forward(..)` has nothing to forward by that name; did you mean `purge_all`?".to_owned(),
+            ]
+        );
+        let unlisted: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(unlisted, "get", &store(Some(parse_quote!(real::Store)))),
+            vec![not_accounted("`purge_all`", true)],
+            "the methods to account for are the restatement's"
+        );
+    }
+
+    #[test]
+    fn an_item_under_a_cfg_accounts_for_its_method_in_every_build() {
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                #[cfg(unix)]
+                fn get(&self) -> u32 { 1 }
+                #[cfg(not(unix))]
+                #[dispatch(default)]
+                fn audit(&self) -> u32;
+                #[cfg(test)]
+                #[dispatch(*)]
+                fn rotate(&self) -> u32;
+            }
+        };
+        assert_eq!(
+            accounted(block.clone(), "kinds", &ledger(Some(&[]))),
+            Vec::<String>::new()
+        );
+        let sentences = accounted(block, "kinds, get, audit, rotate", &ledger(Some(&[])));
+        assert!(
+            sentences.is_empty(),
+            "an entry beside an item under a `#[cfg]` forwards the builds the item leaves: {sentences:?}"
+        );
+    }
+
+    #[test]
+    fn an_entry_beside_an_item_of_every_build_is_a_sentence() {
+        // `get` is written under a `#[cfg]` and also without one, and
+        // `audit` is marked under a `#[cfg]` and also without one: the item
+        // without a `#[cfg]` holds the method in every build, so the entry
+        // forwards it in none.
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn get(&self) -> u32;
+                fn get(&self) -> u32 { 1 }
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn audit(&self) -> u32;
+                #[dispatch(default)]
+                fn audit(&self) -> u32;
+                #[cfg(unix)]
+                fn rotate(&self) -> u32 { 2 }
+            }
+        };
+        assert_eq!(
+            accounted(block, "kinds, get, audit, rotate", &ledger(Some(&[]))),
+            vec![
+                held_as_well("get", "written"),
+                held_as_well("audit", "marked")
+            ]
+        );
+    }
+
+    #[test]
+    fn an_associated_item_spelled_as_a_method_does_not_account_for_it() {
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                type Error = u8;
+                const LIMIT: u32 = 4;
+                type get = u32;
+                const audit: u32 = 0;
+            }
+        };
+        assert_eq!(
+            accounted(block.clone(), "rotate, kinds", &ledger(Some(&[]))),
+            vec![not_accounted("`get` and `audit`", false)]
+        );
+        let sentences = accounted(block, "get, audit, rotate, kinds", &ledger(Some(&[])));
+        assert!(
+            sentences.is_empty(),
+            "an entry beside a type or a const of its spelling is no method written: {sentences:?}"
+        );
+    }
+
+    #[test]
+    fn an_associated_type_or_const_needs_no_entry() {
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        let sentences = accounted(block, "get, audit, rotate, kinds", &ledger(Some(&[])));
+        assert!(sentences.is_empty(), "{sentences:?}");
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        assert_eq!(
+            accounted(
+                block,
+                "get, audit, rotate, kinds, Error, LIMIT",
+                &ledger(Some(&[]))
+            ),
+            vec![
+                nothing_to_forward("Error", "name a method of the trait, or drop the entry"),
+                nothing_to_forward("LIMIT", "name a method of the trait, or drop the entry"),
+            ],
+            "an entry names a method"
+        );
     }
 }

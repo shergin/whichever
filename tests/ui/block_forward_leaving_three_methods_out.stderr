@@ -1,0 +1,5 @@
+error: `audit`, `compact` and `rotate` are methods of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list each to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+  --> tests/ui/block_forward_leaving_three_methods_out.rs:31:23
+   |
+31 | #[whichever::dispatch(forward())]
+   |                       ^^^^^^^

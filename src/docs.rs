@@ -87,6 +87,8 @@ pub mod glossary {}
 /// [partial-impl-blocks]: crate#partial-impl-blocks-write-some-methods-yourself
 /// [partial-impl-blocks-call]: crate#names-attributes-and-what-the-block-cannot-hold
 /// [partial-impl-blocks-cfg]: crate#write-a-method-or-mark-it
+/// [partial-impl-blocks-forward]: crate#account-for-every-method-with-forward
+/// [partial-impl-blocks-forward-cfg]: crate#account-for-every-method-with-forward
 /// [partial-impl-blocks-header]: crate#the-impl-header
 /// [partial-impl-blocks-names]: crate#names-attributes-and-what-the-block-cannot-hold
 /// [partial-impl-blocks-written-and-marked]: crate#write-a-method-or-mark-it

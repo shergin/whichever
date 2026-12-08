@@ -26,6 +26,14 @@ jobs:
         if: matrix.toolchain == 'stable'
       - run: cargo test --workspace -- --skip compile_fail
         if: matrix.toolchain != 'stable'
+      # `smoke-enums` marks the methods `smoke-traits` has under `more`
+      # without a `#[cfg]`; the workspace builds it with `more` off, and
+      # this is the build with it on.
+      - run: cargo test -p smoke-enums --features smoke-traits/more
+      # `smoke-forward` lists what its blocks forward; with `audit` the
+      # trait of `smoke-traits` gains a method, and the block that does not
+      # account for it has to fail in one sentence.
+      - run: python3 smoke/forward/check.py
 
   expand:
     name: expansion snapshots

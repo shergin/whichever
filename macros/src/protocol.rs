@@ -4,8 +4,8 @@
 //!
 //! ```text
 //! request to a trait's carrier    @v1 <facade> enum { <subject> } spec { <path>, <options> } [remote { <path> }] [impl { <block> }]
-//! what the carrier puts in front  @v2 trait { <signatures> } [remote { <path> }] [provided { <method>, .. }]
-//! what `implement!` reads         @v2 trait { <signatures> } [remote { <path> }] [provided { .. }] enum { <subject> } spec { <path>, <options> } [remote { <path> }] [impl { <block> }]
+//! what the carrier puts in front  @v2 trait { <signatures> } [remote { <path> }] [provided { <method>, .. }] absent { <method>, .. }
+//! what `implement!` reads         @v2 trait { <signatures> } [remote { <path> }] [provided { .. }] [absent { .. }] enum { <subject> } spec { <path>, <options> } [remote { <path> }] [impl { <block> }]
 //!                                 @v1 trait { <trait> } [remote { <path> }] enum { .. } .., the prefix of the carriers 0.1 to 0.6 wrote
 //!
 //! request to a subject's carrier  @v1 <facade> [partial { <options> }] impl { <block> }
@@ -28,8 +28,13 @@
 //! changes meaning or order: `v1`'s `trait { .. }` held the whole trait,
 //! bodies included, and a method without a body was required; `v2`'s holds
 //! signatures only and names the provided methods in `provided`. A reader
-//! reads both; one too old for a prefix says so in one sentence. A
-//! subject's carrier never leaves its crate.
+//! reads both; one too old for a prefix says so in one sentence. `absent`
+//! is a segment added later: it names the methods the trait has in other
+//! builds and not in the one this definition of the carrier is compiled
+//! in, so that a name a block gives can be told from one the trait never
+//! had. A carrier that names them always writes the segment, empty where
+//! nothing is left out; one written before it has none, and says nothing
+//! of them. A subject's carrier never leaves its crate.
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, ToTokens};
 use syn::parse::{Parse, ParseStream, Parser};
@@ -153,14 +158,17 @@ impl ToTokens for TraitRequest<'_> {
 }
 
 /// What a trait's carrier macro puts in front of a request: the trait's
-/// signatures, the real path of a restated trait, and the names of the
-/// methods the trait gives a default body, which the carrier does not hold.
+/// signatures, the real path of a restated trait, the names of the methods
+/// the trait gives a default body, which the carrier does not hold, and the
+/// names of the methods this definition of the carrier leaves out, which
+/// the trait has under a `#[cfg]` that does not hold where it is compiled.
 /// The first two stay tokens, since `$crate` in them resolves only inside
 /// the carrier.
 pub(crate) struct CarriedTrait<'a> {
     pub(crate) tokens: &'a TokenStream2,
     pub(crate) remote: Option<&'a TokenStream2>,
     pub(crate) provided: &'a [Ident],
+    pub(crate) absent: &'a [Ident],
 }
 
 impl ToTokens for CarriedTrait<'_> {
@@ -169,11 +177,16 @@ impl ToTokens for CarriedTrait<'_> {
             tokens: trait_tokens,
             remote,
             provided,
+            absent,
         } = self;
         let version = version(CARRIED_TRAIT_VERSION);
         let remote = remote.map(|path| quote!(remote { #path }));
         let provided = (!provided.is_empty()).then(|| quote!(provided { #(#provided),* }));
-        tokens.extend(quote! { @#version trait { #trait_tokens } #remote #provided });
+        // Written even when empty: the segment's presence says the carrier
+        // names what it leaves out.
+        tokens.extend(quote! {
+            @#version trait { #trait_tokens } #remote #provided absent { #(#absent),* }
+        });
     }
 }
 
@@ -201,15 +214,19 @@ impl Parse for ImplementInput {
         let item_trait = parse_braced(input)?;
         let mut remote = None;
         let mut provided = vec![];
+        let mut absent = None;
         segments(
             input,
             |input| input.peek(Token![enum]),
             |tag, content| {
+                let names = Punctuated::<Ident, Token![,]>::parse_terminated;
                 match (tag.to_string().as_str(), content) {
                     ("remote", Some(tokens)) => remote = Some(syn::parse2(tokens)?),
                     ("provided", Some(tokens)) => {
-                        let names = Punctuated::<Ident, Token![,]>::parse_terminated;
                         provided = names.parse2(tokens)?.into_iter().collect();
+                    }
+                    ("absent", Some(tokens)) => {
+                        absent = Some(names.parse2(tokens)?.into_iter().collect());
                     }
                     _ => {}
                 }
@@ -246,6 +263,7 @@ impl Parse for ImplementInput {
                 item: item_trait,
                 remote,
                 provided,
+                absent,
             },
             subject,
             subject_remote,
@@ -482,6 +500,7 @@ mod tests {
             tokens: &trait_tokens,
             remote: Some(&remote),
             provided: &provided,
+            absent: &[],
         };
         let rest = rest_of(request);
         let input: ImplementInput = syn::parse2(quote!(#carried #rest)).unwrap();
@@ -530,6 +549,90 @@ mod tests {
             .partial
             .is_some_and(|spec| spec.is_overridden(&parse_quote!(Error))));
         assert_eq!(input.item_impl.items.len(), 1);
+    }
+
+    /// The names the reader reads from `carried`, behind a request.
+    fn absent_read_from(carried: TokenStream2) -> Option<Vec<String>> {
+        let subject = subject();
+        let input: ImplementInput =
+            syn::parse2(quote!(#carried enum { #subject } spec { T })).unwrap();
+        input
+            .signatures
+            .absent
+            .map(|names| names.iter().map(Ident::to_string).collect())
+    }
+
+    #[test]
+    fn a_carried_trait_always_writes_what_it_leaves_out() {
+        let trait_tokens = quote!(
+            trait T {
+                fn f(&self);
+            }
+        );
+        let empty = CarriedTrait {
+            tokens: &trait_tokens,
+            remote: None,
+            provided: &[],
+            absent: &[],
+        }
+        .to_token_stream()
+        .to_string();
+        assert!(empty.ends_with("absent { }"), "{empty}");
+        let absent: Vec<Ident> = vec![parse_quote!(compact), parse_quote!(vacuum)];
+        let provided: Vec<Ident> = vec![parse_quote!(f)];
+        let named = CarriedTrait {
+            tokens: &trait_tokens,
+            remote: None,
+            provided: &provided,
+            absent: &absent,
+        }
+        .to_token_stream()
+        .to_string();
+        assert!(
+            named.ends_with("provided { f } absent { compact , vacuum }"),
+            "{named}"
+        );
+    }
+
+    #[test]
+    fn the_reader_reads_the_names_a_carrier_leaves_out() {
+        let trait_tokens = quote!(
+            trait T {
+                fn f(&self);
+            }
+        );
+        let absent: Vec<Ident> = vec![parse_quote!(compact), parse_quote!(vacuum)];
+        let named = CarriedTrait {
+            tokens: &trait_tokens,
+            remote: None,
+            provided: &[],
+            absent: &absent,
+        };
+        assert_eq!(
+            absent_read_from(named.to_token_stream()),
+            Some(vec!["compact".to_owned(), "vacuum".to_owned()])
+        );
+        let empty = CarriedTrait {
+            tokens: &trait_tokens,
+            remote: None,
+            provided: &[],
+            absent: &[],
+        };
+        assert_eq!(absent_read_from(empty.to_token_stream()), Some(vec![]));
+        let between = quote!(@v2 trait { trait T { fn f(&self); } } absent { gone } later { 1 });
+        assert_eq!(
+            absent_read_from(between),
+            Some(vec!["gone".to_owned()]),
+            "a segment the reader does not know is skipped around it"
+        );
+    }
+
+    #[test]
+    fn a_prefix_without_the_segment_says_nothing_of_what_it_leaves_out() {
+        let older = quote!(@v2 trait { trait T { fn f(&self); } } provided { f });
+        assert_eq!(absent_read_from(older), None);
+        let of_0_6 = quote!(@v1 trait { trait T { fn f(&self) {} } });
+        assert_eq!(absent_read_from(of_0_6), None);
     }
 
     #[test]

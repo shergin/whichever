@@ -152,17 +152,22 @@ bounds. Or keep it off the struct with a block whose header writes it.
 
 A struct that wraps some of a trait's methods, with a retry or a check
 before the call, and forwards the rest is a partial impl block too. A
-method added to the trait later is then forwarded without the wrapping,
-and nothing reports it. See
+method added to the trait later is then forwarded without the wrapping.
+To be stopped instead, list the methods the block forwards as they are
+on its attribute, `#[whichever::dispatch(forward(name, ..))]`. The block
+must then account for every method of the trait, and a new one is a
+build error until you list it, write it or mark it. See
 [Wrap some methods, forward the rest](partial-impl-blocks.md#wrap-some-methods-forward-the-rest)
-for when a hand-written impl is the better tool.
+and
+[Account for every method with `forward(..)`](partial-impl-blocks.md#account-for-every-method-with-forward).
 
 A wrapper may also keep a method at the trait's default on purpose, such
 as a read-only wrapper that refuses `purge` with
 `#[dispatch(default)] fn purge(..);` in its block. That mark is checked
 against the trait. If the trait renames or removes `purge`, you get an
 error on the mark, and the wrapper does not quietly start passing the call
-on. See
+on. With `forward(..)`, the mark is also how the block accounts for that
+method. See
 [Keep some methods at the default](partial-impl-blocks.md#keep-some-methods-at-the-default).
 
 ## Spelling: one name, two ways

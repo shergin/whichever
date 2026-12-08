@@ -350,26 +350,34 @@ under `#[cfg(all())]` and is its sentence, the block withheld; under
 stands beside a second, and `#[dispatch(default)]` on a method with a
 body, are the other items, `tests/ui`'s and the behaviour tests'.
 
-Five more values of `path` hold a mark for a method the trait does not
-have, which is one sentence on the method's name; the impl is written
-without the mark, so the sentence stands alone and the cell is judged as
-`block`, the sentence added
-(`docs/decisions/a-mark-for-no-method-is-a-sentence.md`). Under
-`block-default-gone`, `block-star-gone` and `block-some-gone` the block,
-silent about `m`, marks `fn purge(..)`, a name the trait never had, with
-`default`, with `*`, or with `A` and a body, which is dropped with the
+Six more values of `path` hold a mark for a method the trait does not
+have in this build. The carrier names the methods its definition leaves
+out, so a mark for one of them is passed over without a word, and a name
+the trait has in no build is one sentence on the method's name; the impl
+is written without the mark, so the sentence stands alone and the cell is
+judged as `block`, the sentence added
+(`docs/decisions/a-mark-for-no-method-is-a-sentence.md`,
+`docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md`).
+Under `block-default-gone`, `block-star-gone` and `block-some-gone` the
+block, silent about `m`, marks `fn purge(..)`, a name the trait never had,
+with `default`, with `*`, or with `A` and a body, which is dropped with the
+mark, and the sentence asks you to name a method of the trait or drop the
 mark; under `block-star-typo` it marks `fn mm(..)` with `*`, and the
-sentence asks whether `m` was meant. Under `block-default-unconditional`
-the block marks `m` itself with `default` but without the `#[cfg]` the
-trait method is under, so beside `item=cfg-off` the mark names a method
-this build's trait does not have, where `block-default`, whose mark is
-under that `#[cfg]`, is in no such build and passes. They are crossed
-with the subject, its variants and the trait's home alone, and `A` with
-an enum. Over the restatement of `decl=remote-base`, which lists the
-control method alone, a mark on `m`, `default` or one that forwards, is
-the same sentence in the list's words. A mark for no method beside an
-impl the block withholds, and a typo over a restatement, are
-`tests/ui`'s.
+sentence asks whether `m` was meant. Under `block-default-gone-off` the
+`default` mark on `fn purge(..)` is under `#[cfg(any())]`, so the mark is
+in no build and neither is its sentence, and the cell passes as `block`.
+Under `block-default-unconditional` the block marks `m` itself with
+`default` but without the `#[cfg]` the trait method is under, so beside
+`item=cfg-off` the mark is for a method the carrier leaves out, and the
+cell passes as `block`, as `block-default` does with its mark under that
+`#[cfg]`. They are crossed with the subject, its variants and the trait's
+home alone, and `A` with an enum. Over the restatement of
+`decl=remote-base`, which lists the control method alone, a mark on `m`,
+`default` or one that forwards, is the same sentence in the list's words.
+A mark for no method beside an impl the block withholds, and a typo over
+a restatement, are `tests/ui`'s. A carrier written before it named what
+it leaves out, beside which such a mark is still the sentence, is not
+modelled: every cell's carrier is written by the crate under test.
 
 Five more values of `path` write `m` in full in the block and mark it
 too, a second item of the name
@@ -392,6 +400,50 @@ provided, in the zone `marks-beside-written`. A mark that forwards beside
 a method written under the same `#[cfg]`, rustc's E0201, a mark naming a
 variant with a body, and predicates that overlap without being spelled
 alike are `tests/ui`'s.
+
+Eleven more values of `path` give `forward(..)`, the methods a partial
+block forwards as they are, with which the block accounts for every
+method of the trait (`docs/decisions/a-block-may-account-for-every-method.md`).
+The block's attribute is written over several lines, so that the
+`forward` keyword, which the sentence naming the methods left out is on,
+and the last entry, which a sentence about an entry is on, have lines of
+their own. The control method is listed first wherever the block does
+not mark it. The impl is written either way, so each cell is judged as
+the same block without the list, its sentences added. Under
+`block-forward` the block is silent about `m` and lists it, and passes as
+`block`; under `block-forward-missing` it lists the control method alone,
+and `m` is the one sentence on `forward`; under `block-forward-empty` it
+gives `forward()`, and the sentence names both methods, in the trait's
+order. Under `block-forward-twice` the second entry for `m` is its
+sentence, and under `block-forward-typo` the entry `mm` asks whether `m`
+was meant, beside the sentence on `forward` where this build has `m`.
+Under `block-forward-written` and `block-forward-star` the block writes or
+marks `m` without a `#[cfg]` and lists it too, which leaves the entry no
+build to forward it in, the entry's sentence beside what `block-written`
+and `block-star` say; under `item=cfg-on` the item follows the trait
+method's `#[cfg]` and the entry is no sentence. Under
+`block-forward-written-unlisted` the block writes `m` and lists the rest,
+`forward()` where it marks the control method, and passes as
+`block-written`. Under `block-forward-written-off` it writes `m` under
+`#[cfg(any())]` and lists the rest: a method is accounted for by its name
+in every build, so the list says nothing, but with the list a block
+forwards only what the list names and what it marks, so in this build a
+provided `m` is the trait's default, judged as a block that leaves it
+there, and a required `m` is one sentence on the written method's name.
+Under `block-forward-written-off-listed` the list names `m` too, and the
+cell passes as `block`, which forwards it. Beside `item=cfg-off` an entry for `m` is passed over,
+and a typo still asks about `m`, which other builds have. Under
+`attribute-forward` the list is on the subject's own attribute, one
+sentence on the keyword, and the cell is judged as `attribute`. A
+receiver the attributes cannot forward is crossed with `block-forward`,
+where its sentence is on the entry for `m` rather than on the trait's
+method, and with `attribute-forward`, where it stays on the method; and
+over the restatement of `decl=remote-base` the entry for `m` is the
+sentence in the list's words. They are crossed with the subject, its
+variants, the trait's home, the method's `#[cfg]` and whether it is
+provided, in the zone `forward-lists`. A list given twice, an entry behind
+a carrier written by an older `whichever`, a list beside another attribute
+and a list of many methods are `tests/ui`'s.
 
 Two more values of `path`, `block-arms` and `inherent-arms`, put `m` under
 `#[dispatch(*)]` with a body that is one `match self` holding the arms the

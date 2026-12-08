@@ -30,7 +30,7 @@ as tokens through `macro_rules!` carriers. Four proc macros take part.
 
 | Step | Where | What happens |
 | --- | --- | --- |
-| `#[dispatchable]` on a trait | the trait's crate | The trait is re-emitted. A carrier macro holding the trait's signatures, with the attributes the generated items carry and the names of the methods that have a default, is emitted next to it and re-exported under the trait's own name, in the macro namespace; a trait with items under `#[cfg]` gets one definition of the carrier per combination of its distinct predicates, each under that combination's `cfg` and holding the items that exist under it with their `cfg` attributes taken off, so that the predicate is decided in this crate. `crate::` paths in the tokens become `$crate::`. With `remote = path`, only the carrier is emitted. |
+| `#[dispatchable]` on a trait | the trait's crate | The trait is re-emitted. A carrier macro holding the trait's signatures, with the attributes the generated items carry, the names of the methods that have a default and the names of the methods the definition leaves out, is emitted next to it and re-exported under the trait's own name, in the macro namespace; a trait with items under `#[cfg]` gets one definition of the carrier per combination of its distinct predicates, each under that combination's `cfg` and holding the items that exist under it with their `cfg` attributes taken off, so that the predicate is decided in this crate. `crate::` paths in the tokens become `$crate::`. With `remote = path`, only the carrier is emitted. |
 | `#[dispatch(Trait, ..)]` on an enum or struct | the subject's crate | The subject is read into its entries and re-emitted without its `#[dispatch]` attributes, unless it restates another crate's enum with `remote = path`, in which case nothing is emitted for it. The conversions are written, and the shape errors of the entries no trait method can forward to. A crate-local carrier holding the subject's tokens is emitted and re-exported under the subject's name. For every trait named, `Trait! { @v1 facade enum { subject } spec { path, options } [remote { path }] }` is emitted. |
 | The trait's carrier | expands in the subject's crate | Prepends `@v2 trait { signatures } [remote { path }] [provided { methods }]` and calls `::facade::__private::implement!`. |
 | `implement!` | | Reads the carried trait into `Signatures`, the subject into its `Entries`, the trait's path and its `TraitOptions` apart, and an optional partial impl block into a `PartialBlock`; writes the forwarding impl, the agreement checks and the shape errors. |
@@ -585,8 +585,8 @@ are written by, and the grammar in one place:
 
 ```
 request to a trait's carrier    @v1 <facade> enum { <subject> } spec { <path>, <options> } [remote { <path> }] [impl { <block> }]
-what the carrier puts in front  @v2 trait { <signatures> } [remote { <path> }] [provided { <method>, .. }]
-what `implement!` reads         @v2 trait { <signatures> } [remote { <path> }] [provided { .. }] enum { <subject> } spec { .. } [remote { .. }] [impl { <block> }]
+what the carrier puts in front  @v2 trait { <signatures> } [remote { <path> }] [provided { <method>, .. }] absent { <method>, .. }
+what `implement!` reads         @v2 trait { <signatures> } [remote { <path> }] [provided { .. }] [absent { .. }] enum { <subject> } spec { .. } [remote { .. }] [impl { <block> }]
                                 @v1 trait { <trait> } [remote { <path> }] enum { .. } .., the prefix of the carriers 0.1 to 0.6 wrote
 
 request to a subject's carrier  @v1 <facade> [partial { <options> }] impl { <block> }
@@ -614,6 +614,16 @@ reads `v1` and `v2`; the request stays `v1`, which every carrier ever
 written matches, and every carrier's last rule reports any other request as
 newer than the carrier. A reader too old for a prefix says so in one
 sentence, which `smoke/mixed` holds against the last published version.
+`absent` is the one segment added since `v2`: each definition of a trait's
+carrier names the methods the trait has under a `cfg` that does not hold
+where that definition is compiled, and always writes the segment, empty
+where nothing is left out, so that its presence says the carrier names
+them. `Signatures::compiles_out` answers for a name from it, and
+`Signatures::names_what_it_leaves_out` says whether the carrier is one
+that could: a name a block gives that is neither a method nor one left out
+is in no build of the trait, where a carrier without the segment cannot
+tell the two apart
+([the record](../docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md)).
 The subject's carrier never leaves its crate and forwards the facade's
 name, so a partial impl needs no second lookup, and the traits the subject's
 own attributes dispatch, so a partial block of one of them is reported as
@@ -631,7 +641,12 @@ one typed struct per position. On a subject the attribute is a
 `overrides`, the `mismatch` results and the `routes`; it is what travels to
 `implement!` beside the trait's path, which the request carries itself,
 and what a partial block's attribute holds, whose grammar refuses a trait
-path and a subject's option. `SubjectOptions` holds the subject's `from`,
+path and a subject's option. It holds a block's `forward(..)` too, a
+`ForwardList` of the methods the block forwards as they are with the
+keyword it was written at. The grammar reads it wherever a trait's
+options are read, since `implement!` reads a block's options back through
+the same grammar, and `expand_subject` takes it off the subject's own
+attribute with its sentence. `SubjectOptions` holds the subject's `from`,
 `try_from`, `into` and `remote`, each with the span it was written at, read
 where the subject is expanded and never sent. The conversions are the
 enum's and written once, so `conversions` in `dispatch.rs` reads them
@@ -773,8 +788,10 @@ the method's name and under the mark's own `cfg` attributes, as the mark is
 in the block only where they hold; it stands beside the impl, beside the
 errors of an impl an `ItemWriter` error withholds, and beside the shape
 errors of an enum whose every variant is rejected. The trait is the one
-this build's carrier holds, so a mark for a method the trait compiles out
-is such a mark unless it is under that `cfg` itself, and a restatement's is
+this build's carrier holds. A mark for a method the carrier leaves out,
+one the trait has under a `cfg` that does not hold, is right and is passed
+over; behind a carrier written before it named them such a mark is the
+sentence, unless it is under that `cfg` itself. A restatement's trait is
 the list it gives, in whose words its sentence speaks. A mark beside a
 method of its name that the block writes in full is the other mark that
 applies to nothing, reported the same way
@@ -785,7 +802,25 @@ leaves a mark of any kind no build, and `#[dispatch(default)]` under the
 very `cfg` a written method is under, compared as `Predicate::key` spells
 them (`Written` keeps each); a mark that forwards under such a `cfg` is
 written beside the user's method and is rustc's E0201, and predicates that
-overlap without being spelled alike are not seen. `Written::overwrites` is
+overlap without being spelled alike are not seen. A block whose attribute
+gives `forward(..)` accounts for every method of the trait
+(`PartialBlock::unaccounted`): the methods it neither writes, marks nor
+lists are one sentence on the keyword, naming all of them, and an entry
+given twice, held by the block as well, or naming no method is a sentence
+on the entry. A method is accounted for by its name, whatever `cfg` the
+item that holds it is under, and an entry for a method the carrier leaves
+out is passed over. Held by the block means held in every build: an entry
+beside an item under a `cfg` says what the other builds do. Under the list
+`ItemWriter::plans` forwards a method in the builds its conditional items
+leave only where the list names it; unnamed, it is left to the trait's
+default there, and a required method is written with its sentence as its
+body under the `cfg` of those builds, where a block without the list
+forwards. The sentences have no `cfg` of their own and stand
+with the marks', beside the impl, which forwards what the block does not
+hold whether it is listed or not. A method the list names that cannot be
+forwarded has its sentence moved onto its entry (`at_entry` in
+`items.rs`), since the trait's own tokens may be another crate's.
+`Written::overwrites` is
 the one rule, and `ItemWriter::plans` follows only the marks it does not
 answer for (`PartialBlock::followed`): a `#[dispatch(default)]` that is
 reported is in no build without the written method, so following it would
@@ -1833,6 +1868,131 @@ diverge with a missing sentence and with the stand-in's E0201. No line of
 mark beside a method written in every build, or with a
 `#[dispatch(default)]` under the written method's `cfg`, no longer
 compiles, and says why.
+
+### Stage 37: the carrier names the methods a build leaves out
+
+Status: landed on 2026-12-07, unreleased, on the branch
+`strict-partial-blocks`, with the record "The carrier names the methods a
+build leaves out", which supersedes the answer of "A mark for no method is
+a sentence" for a method the trait compiles out, on the evidence that
+record asked for. Stage 34 reported a mark for a method the trait has
+under a `cfg` that is off unless the mark was under that `cfg` itself; a
+mark under a feature of the block's own crate is compiled out when another
+crate turns the trait crate's feature on alone, and a name in a list cannot
+carry a `cfg` at all. `expand_dispatchable` now has each definition of the
+carrier name the methods none of whose declarations exists in its
+combination, in a segment `absent { .. }` that `CarriedTrait` always
+writes, and `ImplementInput` reads it into `Signatures::absent`, `None`
+behind a carrier written before the segment. `PartialBlock::unclaimed_marks`
+passes a mark over where `Signatures::compiles_out` answers for its name,
+looks for a misspelt name among the methods left out too
+(`Signatures::left_out`), and ends its sentence for a name of no build
+with "name a method of the trait, or drop the mark" where
+`Signatures::names_what_it_leaves_out`, and with the `cfg` on the mark as
+the way around where it does not. The request and the prefix's version are
+as they were; `smoke/mixed` shows a reader older than the segment reading
+a carrier that has it. Unit tests in `protocol.rs`, `dispatchable.rs`,
+`signatures.rs` and `partial.rs` pin the writer, the reader and the
+reading. The compile-fail case
+`block_mark_for_no_method_behind_an_older_carrier`, over a carrier written
+out by hand without the segment, is new, and
+`block_mark_for_no_method_under_cfg` was rewritten for the new rule. Six
+snapshots changed, each in the sentence's ending and the rewritten one in
+its errors as well: `block_mark_for_no_method`,
+`block_mark_for_no_method_under_cfg`,
+`block_mark_for_no_method_beside_a_withheld_impl`,
+`block_mark_for_no_method_over_rejected_variants`,
+`struct_block_mark_for_no_method` and
+`block_mark_beside_the_written_method_the_trait_lacks`. No golden moved.
+The behaviour test `marks_under_the_trait_methods_cfg` marks the methods
+of both builds without a `cfg`, and `smoke/enums` does the same across
+crates over `smoke/traits`' `Tiered`, whose feature `more` a new step of
+CI's `test` job turns on, `cargo test -p smoke-enums --features
+smoke-traits/more`. In the conformance matrix `path=block-default-unconditional`
+with `item=cfg-off` is a pass where it was the limit `mark-for-no-method`,
+the limit's way out follows the sentence, and the new `path` value
+`block-default-gone-off`, a mark on a name of no build under a `cfg` that
+is off, passes; `census.txt` was blessed, the arrays redrawn, and the
+matrix agrees on 70811 cells. The mutants `carrier-names-nothing-left-out`
+and `block-mark-for-a-method-left-out-reported` stop the carrier naming
+and the block passing over, and their witnesses
+`path=block-default-unconditional item=cfg-off`, with and without
+`home=crate`, diverge with the sentence;
+`block-mark-sentence-without-its-cfg` takes the witness
+`path=block-default-gone-off`, since its old one is passed over before any
+sentence. No line of `conformance/known.tsv` is added or deleted. A block
+with a mark, without a `cfg`, for a method the trait compiles out builds
+again, as it did before stage 34.
+
+### Stage 38: a block that accounts for every method
+
+Status: landed on 2026-12-07, unreleased, on the branch
+`strict-partial-blocks`, with the record "A block may account for every
+method" (#49). A partial block forwards what it does not hold, a method
+the trait gains later included, and a struct whose block wraps its target
+then forwards the new method unwrapped without a word. A block's attribute
+now takes `forward(name, ..)`: `TraitOptions::forward`, a `ForwardList`,
+read by the one grammar wherever a trait's options are read and taken off
+a subject's own attribute by `expand_subject` with its sentence.
+`PartialBlock::unaccounted` returns the sentences of such a block: the
+methods it neither writes, marks nor lists in one sentence on the keyword,
+and an entry given twice, beside an item of every build, or naming no
+method of this build or of another, on the entry. A method is accounted
+for by name whatever `cfg` its item is under, since features are unified
+across a build. `expand_implement` writes the sentences with the marks',
+beside an impl that forwards what the block does not hold. Under the list
+`ItemWriter::plans` leaves the builds a conditional item does not cover to
+the list: forwarded where it names the method, the trait's default where
+it does not, and for a required method the sentence as its body under the
+`cfg` of those builds, on the item's name as the user wrote it
+(`Written::name`). The first version forwarded there as a block without
+the option does, and a probe over a surveyed wrapper's real signatures
+showed the methods it writes under a feature of its own forwarded,
+unwrapped, when the trait crate's feature was turned on alone. A method
+the list names that cannot be forwarded has its sentence on its entry
+(`at_entry` in `items.rs`). Unit tests in `options.rs` pin the grammar and
+its round trip, and in `partial.rs` `unaccounted`. Fifteen compile-fail
+cases are new: `block_forward_leaving_a_method_out`,
+`block_forward_leaving_three_methods_out`,
+`block_forward_on_an_enum_leaving_two_methods_out`,
+`block_forward_entry_listed_twice`, `block_forward_entry_written_as_well`,
+`block_forward_entry_marked_as_well`, `block_forward_entry_misspelt`,
+`block_forward_entry_for_no_method`,
+`block_forward_entry_a_restatement_does_not_list`,
+`block_forward_entry_behind_an_older_carrier`,
+`block_forward_entry_that_cannot_be_forwarded`,
+`block_forward_required_method_held_under_a_cfg_only`,
+`block_forward_given_twice`, `forward_on_an_enums_own_attribute` and
+`struct_forward_on_its_own_attribute`. One snapshot changed,
+`block_unknown_option`, whose sentence lists a block's options and now
+this one. No golden moved. The behaviour test
+`blocks_accounting_for_every_method` runs the lists that build, on a
+struct, an enum and a restatement, under `#[async_trait]` on either side
+of the attribute, and the builds a conditional item leaves with and
+without the option. Across crates `smoke/enums` lists methods under the
+feature `more` of `smoke/traits` without a `cfg`, and the new crate
+`smoke/forward` with its `check.py`, a step of CI's `test` job, holds the
+build that has to fail: a method the trait gains under a feature is one
+sentence on the list. The conformance matrix gains eleven `path` values,
+`block-forward`, `block-forward-missing`, `block-forward-empty`,
+`block-forward-twice`, `block-forward-typo`, `block-forward-written`,
+`block-forward-star`, `block-forward-written-unlisted`,
+`block-forward-written-off`, `block-forward-written-off-listed` and
+`attribute-forward`, in the zone `forward-lists`, 628 cells, with the
+limits `forward-unaccounted`, `forward-entry-for-no-method`,
+`forward-entry-twice`, `forward-entry-held`, `forward-on-subject` and
+`forward-conditional-without-default`, and two anchors, the keyword and
+the entry; `census.txt` was blessed, the arrays redrawn, and the matrix
+agrees on 75255 cells. Eight mutants are new, each killed by its
+witnesses: `forward-unaccounted-unreported`,
+`forward-entry-for-no-method-unreported`,
+`forward-entry-twice-unreported`, `forward-entry-held-unreported`,
+`forward-entry-sentence-left-on-the-method`,
+`forward-accepted-on-the-subject`,
+`forward-entry-for-a-method-left-out-reported` and
+`forward-conditional-builds-forwarded`. No line of
+`conformance/known.tsv` is added or deleted. Without the option a block is
+as it was.
 
 ## 5. Invariants every stage keeps
 

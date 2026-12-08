@@ -8,6 +8,7 @@ mod associated_consts_and_statics;
 mod associated_types;
 mod async_and_unsafe_methods;
 mod async_trait_above_dispatchable;
+mod blocks_accounting_for_every_method;
 mod bounds_for_type_parameter_payloads;
 mod carried_items;
 mod cfg_on_trait_items;

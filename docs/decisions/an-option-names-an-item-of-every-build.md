@@ -1,6 +1,9 @@
 # An option names an item of every build
 
-Status: accepted, 2026-11-14. Serves rule 3 of the [vision](../vision.md),
+Status: accepted, 2026-11-14. The segment of the carrier it did not
+choose was added on 2026-12-07 for a block's marks and lists
+([the record](the-carrier-names-the-methods-a-build-leaves-out.md)); its
+decision for an option on the enum stands. Serves rule 3 of the [vision](../vision.md),
 a shape earns support when real code has it, and rule 4, a limit is one
 sentence with the way around it. Reopen when a surveyed project gives a
 `mismatch` on an enum for a trait method under a `#[cfg]`, in a trait it

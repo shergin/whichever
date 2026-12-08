@@ -45,7 +45,9 @@ On this page:
   [attributes on the block](#attributes-on-the-block),
   [what the block cannot hold](#what-the-block-cannot-hold)
 - [Call the payloads from a method you wrote](#call-the-payloads-from-a-method-you-wrote)
-- [On a struct](#on-a-struct)
+- [On a struct](#on-a-struct): [wrap some methods](#wrap-some-methods-forward-the-rest)
+  and [keep some at the default](#keep-some-methods-at-the-default)
+- [Account for every method with `forward(..)`](#account-for-every-method-with-forward)
 
 ## The basics
 
@@ -128,8 +130,8 @@ There are three other marks:
 ### A mark names a method the trait has
 
 Every mark names a method of the trait: `default`, `*` or a list of
-variants, with a body or without one. A mark on any other name is an
-error on the method's name:
+variants, with a body or without one. A mark on a name the trait has in
+no build is an error on the method's name:
 
 ```text
 error: `Store` has no method `purge_al`, so this mark applies to nothing; did you mean `purge_all`?
@@ -151,9 +153,16 @@ The fine print:
 
 - **"Did you mean"** comes when a method of the trait is one edit away
   from the name, or two edits between names of five letters or more.
-- **With no close name**, the error names the other common cause: a
-  trait method under a `#[cfg]` that is off in this build. See
+- **With no close name**, the error ends "name a method of the trait,
+  or drop the mark".
+- **A trait method under a `#[cfg]` that is off in this build** is not
+  an error. The [carrier macro](glossary.md#carrier-macro) names the
+  methods each build of the trait leaves out, so a mark for one of them
+  is passed over in that build without a word. See
   [A trait method under `#[cfg]`](#a-trait-method-under-cfg).
+- **Behind a carrier macro written by an older `whichever`**, a mark for
+  a method that is compiled out is the error, with its own ending. See
+  [Behind an older carrier macro](#behind-an-older-carrier-macro).
 - **Over a restatement**, the trait is the list the restatement gives,
   and the error speaks of that list. See
   [Marks in a block over a restatement](restatements.md#marks-in-a-block-over-a-restatement).
@@ -385,8 +394,8 @@ you see depends on the mark:
 
 ### A trait method under `#[cfg]`
 
-When the trait's method is under a `#[cfg]`, put its mark under the same
-`#[cfg]`:
+When the trait's method is under a `#[cfg]`, write its mark as it is,
+without a `#[cfg]`:
 
 ```rust
 #[whichever::dispatchable]
@@ -400,38 +409,83 @@ pub trait Store {
 
 #[whichever::dispatch]
 impl Store for ReadOnly {
-    #[cfg(feature = "purge")]
     #[dispatch(default)]
     fn purge(&self) -> Result<(), String>;
 }
 ```
 
-The block reads the trait of this build. In a build where the feature is
-off, the trait has no `purge`, so a mark for it names nothing and is an
-error (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
-Under the same `#[cfg]`, the mark is in every build that has the method
-and in no build that lacks it. A hand-written `purge` needs the same
-`#[cfg]` too, or rustc gives E0407 in the builds without the method.
+In a build where the feature is on, the trait has `purge`, and the mark
+keeps it at the trait's default. In a build where the feature is off,
+the trait has no `purge`, and the mark is passed over without an error.
+
+The reason is that the [carrier macro](glossary.md#carrier-macro) names
+the methods each build of the trait leaves out. So the block can tell a
+mark for `purge` from a misspelt name, and you do not have to know
+whether the feature is on.
+
+A method you write in full is different. It is emitted as you wrote it,
+so it needs the trait method's `#[cfg]`, as in any hand-written impl.
+Without it, rustc gives E0407, "method `purge` is not a member of trait
+`Store`", in the builds without the method:
+
+```rust
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    #[cfg(feature = "purge")]
+    fn purge(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+```
+
+The fine print:
+
+- **A mark under a `#[cfg]` of its own still works.** It is in the block
+  only where its `#[cfg]` holds, as
+  [Marks under `#[cfg]`](#marks-under-cfg) describes. Under the trait
+  method's own `#[cfg]`, it is in every build that has the method and in
+  no build that lacks it. For a feature of another crate, though, it is
+  the wrong tool; see the next section.
+- **Only methods are named this way.** The carrier macro does not name
+  the associated types and consts a build leaves out.
 
 #### A feature of the trait's crate
 
 When the trait is in another crate, say `service`, its
 `#[cfg(feature = "purge")]` is a feature of `service`, and your crate
-cannot test it. Give your crate a feature of its own that turns that one
-on, and put the mark under yours, as you would a hand-written override:
+cannot test it. Write the mark without a `#[cfg]`, as in the example
+above. It is right whether the feature is on or off.
 
-```toml
-[features]
-purge = ["service/purge"]
+Do not put the mark under a feature of your own crate that turns that
+one on, such as `purge = ["service/purge"]`. The reason is that Cargo
+unifies features across a build. If some other crate in the build turns
+on `service/purge` alone, the trait has `purge`, but your feature is
+off. Your mark is then compiled out, and `purge` is forwarded instead of
+kept at the default. A mark without a `#[cfg]` is right in that build
+too.
+
+A method you write in full still needs a `#[cfg]` your crate can test.
+There, give your crate a feature that turns on `service/purge`, and put
+the method under yours, as you would for a hand-written override.
+
+#### Behind an older carrier macro
+
+This needs the trait's crate to be built with a `whichever` that writes
+the names: this version or a later one. A carrier macro written by an
+older `whichever` does not hold them. Then a mark for a method that is
+compiled out cannot be told from a misspelt one, and it is the error:
+
+```text
+error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`
 ```
 
-One case this leaves open. If some other crate in the build turns on
-`service/purge` alone, the trait has `purge`, but your feature is off.
-Then your mark is compiled out, and `purge` is forwarded. A wrapper that
-has to keep such a method at the trait's default whatever the rest of the
-build does should depend on the feature outright, with
-`features = ["purge"]` on the `service` dependency, and write the mark
-without a `#[cfg]`.
+There you have two ways around it:
+
+- Put the mark under the trait method's `#[cfg]`. For a feature of
+  another crate, that is a feature of your own that turns it on,
+  `purge = ["service/purge"]`, with the gap the section above describes.
+- Build the trait's crate with this version of `whichever` or a later
+  one.
 
 ## Attributes on the methods
 
@@ -523,8 +577,11 @@ These items give an error in the block:
 - **A mark with an inherent method's option**, such as `call`.
 - **A second mark on a method that already has one.**
 - **`#[dispatch(default)]` on a method with a body.**
-- **A mark on a name the trait does not have**
+- **A mark on a name the trait has in no build**
   (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
+  A mark for a method the trait has under a `#[cfg]` that is off in this
+  build is not on this list: it is passed over (see
+  [A trait method under `#[cfg]`](#a-trait-method-under-cfg)).
 - **A mark beside a method of its name written in full**, where the
   method has no `#[cfg]`, or has the very same `#[cfg]` as a
   `#[dispatch(default)]`
@@ -536,8 +593,17 @@ Where it is off, the item is not in the block, as it would not be in a
 hand-written one. The block is read without it, so the method a macro
 would have written, or the method the item names, is forwarded. For a
 mark on a name the trait does not have, there is then nothing to report
-and nothing to forward. That is why a mark under the trait method's own
-`#[cfg]` never gives the error.
+and nothing to forward.
+
+With [`forward(..)`](#account-for-every-method-with-forward) on the
+block's attribute, the block must also account for every method of the
+trait, and no entry of the list may name a method the block writes or
+marks without a `#[cfg]`. Those errors are on the list, not on an item.
+A method written or marked under a `#[cfg]` accounts for its name in
+every build, but the builds where that `#[cfg]` is off do not forward
+it unless the list names it too. A required method there is an error on
+the item. See
+[`forward(..)` and `#[cfg]`](#forward-and-cfg).
 
 ## Call the payloads from a method you wrote
 
@@ -623,10 +689,10 @@ impl Store for Retrying {
 ```
 
 Every method the block does not hold is forwarded as it is, without the
-wrapping. That includes a method added to the trait later. Nothing
-reports it: the struct still builds, and its file does not change, so
-the new method is not in the diff either. The call reaches the field,
-which is right, but it is not retried or checked.
+wrapping. That includes a method added to the trait later. On its own,
+the block does not report it: the struct still builds, and its file does
+not change, so the new method is not in the diff either. The call
+reaches the field, which is right, but it is not retried or checked.
 
 `#[deny(clippy::missing_trait_methods)]` on the block does not catch
 this. The lint does not look at an impl a macro writes, and the
@@ -634,12 +700,30 @@ generated impl holds every method of the trait anyway, so the lint
 would have nothing to report.
 
 So when every new method of the trait has to be looked at before the
-struct passes it on, write the impl by hand under
-`#[deny(clippy::missing_trait_methods)]`. Then a new provided method
-stops `cargo clippy` until you write it into the impl, plain or wrapped,
-and a reviewer sees which. (A new required method stops the build
-either way.) When the struct should pass every new method on as it is,
-the partial impl block is the shorter impl, and it cannot forget one.
+struct passes it on, list the methods the block forwards as they are in
+`forward(..)` on the block's attribute:
+
+```rust
+#[whichever::dispatch(forward(name))]
+impl Store for Retrying {
+    fn get(&self, key: &str) -> Result<u32, String> {
+        retry(self.attempts, || self.inner.get(key))
+    }
+}
+```
+
+Then a new method of the trait, required or provided, stops the build
+until you list it, write it or mark it, and a reviewer sees which. See
+[Account for every method with `forward(..)`](#account-for-every-method-with-forward).
+
+When the struct should pass every new method on as it is, leave the
+option off. The block is then the shorter impl, and it cannot forget a
+method.
+
+A hand-written impl under `#[deny(clippy::missing_trait_methods)]` is
+the other way to be stopped. It stops `cargo clippy`, not the build, and
+only for a new provided method: a new required method stops the build
+of any impl.
 
 ### Keep some methods at the default
 
@@ -660,4 +744,219 @@ That mark is checked against the trait. If the trait renames `purge` to
 `purge_all`, or removes it, you get an error on the mark, not a wrapper
 that quietly starts passing the call on. See
 [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has).
-A method the trait adds is still forwarded without a word, as above.
+A method the trait adds is still forwarded without a word, as above,
+unless the block lists what it forwards in `forward(..)`. Then the new
+method is an error until you decide, and a mark such as this one is how
+the block accounts for a method it keeps at the default.
+
+## Account for every method with `forward(..)`
+
+A partial impl block forwards every method it does not hold. That
+includes a method the trait gains later. For a wrapper whose block wraps
+its methods, with a retry, a check or a lock, the new method is then
+forwarded without the wrapping, and nothing says so.
+
+`forward(..)` on the block's attribute lists the methods the block
+forwards as they are. With it, the block accounts for every method of
+the trait, so a new method is a build error until someone decides what
+the block does with it:
+
+```rust
+#[whichever::dispatch(forward(name, audit))]
+impl Store for Retrying {
+    fn get(&self, key: &str) -> Result<u32, String> {
+        retry(self.attempts, || self.inner.get(key))
+    }
+
+    /// A retry would repeat the side effect.
+    #[dispatch(default)]
+    fn rotate(&self) -> Result<u32, String>;
+}
+```
+
+`get` is retried, `rotate` stays at the trait's default, and `name` and
+`audit` are forwarded as they are. Had the block been written before
+the trait gained `audit`, with `forward(name)`, the new method would stop
+the build with one error on `forward`:
+
+```text
+error: `audit` is a method of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+```
+
+You then make the choice the error names:
+
+- **List it** in `forward(..)` to forward it as it is.
+- **Write it** in the block, to wrap it like `get`.
+- **Mark it** `#[dispatch(default)]`, for a provided method that should
+  stay at the trait's default, like `rotate`.
+
+Leave the option off for a wrapper that only passes calls on. There, a
+new method should be forwarded, and the block does that with no edit.
+
+### The rule
+
+Every method of the trait, required or provided, is in one of three
+places:
+
+- **written** in the block;
+- **marked** in it, with `#[dispatch(*)]`, `#[dispatch(default)]` or a
+  list of variants;
+- **named** in `forward(..)`.
+
+`forward()` with an empty list is valid. Then every method is written or
+marked, so a block that wants a signature for every method can have one.
+
+With the list, the block forwards what the list names and what it marks,
+and nothing else. The reason: under the list, nothing should be
+forwarded that nobody named. This matters for an item under a `#[cfg]`;
+see [`forward(..)` and `#[cfg]`](#forward-and-cfg).
+
+The fine print:
+
+- **Several methods missing are one error**, because an upgrade of the
+  trait's crate can add several methods at once, and you see them
+  together:
+
+  ```text
+  error: `audit` and `rotate` are methods of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list each to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+  ```
+
+- **The impl is still written**, forwarding what the block does not
+  hold. So each error on the list is the only one you see.
+- **Only methods count.** Associated types and consts need no entry: an
+  override or the first variant supplies them as before.
+- **An enum's block works the same way** as a struct's.
+
+### Errors on an entry
+
+Each of these is an error on the entry's own name in the list:
+
+- **A name the trait does not have.** As with a mark, rustc never sees
+  the names in the list, so without the error a method the trait renamed
+  would leave an entry that forwards nothing:
+
+  ```text
+  error: `Store` has no method `adit`, so `forward(..)` has nothing to forward by that name; did you mean `audit`?
+  ```
+
+  "Did you mean" follows the same rule as for a mark (see
+  [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
+  With no close name, the error ends "name a method of the trait, or
+  drop the entry".
+- **A name listed twice**, which says nothing the first entry did not:
+
+  ```text
+  error: `name` is listed twice in `forward(..)`; list it once
+  ```
+
+- **A method the block also writes or marks without a `#[cfg]`.** The
+  block holds that method in every build, so the entry has no build to
+  forward it in:
+
+  ```text
+  error: `get` is written in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list
+  ```
+
+  For a marked method, it reads "is marked in this block without a
+  `#[cfg]`". A method the block writes or marks under a `#[cfg]` may be
+  listed too: that means "forward it in the other builds" (see
+  [`forward(..)` and `#[cfg]`](#forward-and-cfg)).
+
+A listed method that cannot be forwarded, such as one that takes
+`self: Arc<Self>`, gets its usual error, on its name in the list. That
+helps most when the trait is in another crate. Unlisted, the same error
+lands on the block's header and does not say which method it means.
+
+### `forward(..)` and `#[cfg]`
+
+**A listed method the trait has under a `#[cfg]` that is off in this
+build** is passed over there, and forwarded in the builds that have it.
+So the list needs no `#[cfg]`, and it stays right when another crate
+turns on a feature of the trait's crate. This works the way a mark does;
+see [A trait method under `#[cfg]`](#a-trait-method-under-cfg).
+
+**Behind a carrier macro written by an older `whichever`**, such an
+entry cannot be told from a misspelt one, and it is the error:
+
+```text
+error: `Store` has no method `purge`, so `forward(..)` has nothing to forward by that name; a method under a `#[cfg]` that does not hold in this build is marked in the block under that `#[cfg]`, until the trait's crate is built with this `whichever`
+```
+
+There, take the entry out and mark the method in the block under the
+trait method's `#[cfg]`, `#[dispatch(*)]` for a plain forward, or build
+the trait's crate with this version of `whichever` or a later one. See
+[Behind an older carrier macro](#behind-an-older-carrier-macro).
+
+**A method is accounted for by its name.** A method the block writes or
+marks under a `#[cfg]` of the block's own accounts for that method in
+every build. The reason: Cargo unifies features across a build. If the
+check counted per build, another crate turning a feature on could make
+a method "missing" with no edit to the block, where a hand-written impl
+builds.
+
+**What runs where that `#[cfg]` is off** depends on the list, since with
+the list the block forwards only what it names and marks:
+
+```rust
+#[whichever::dispatch(forward(name, audit, rotate))]
+impl Store for Retrying {
+    #[cfg(feature = "retry")]
+    fn get(&self, key: &str) -> Result<u32, String> {
+        retry(self.attempts, || self.inner.get(key))
+    }
+
+    #[cfg(feature = "retry")]
+    fn audit(&self) -> Result<u32, String> {
+        retry(self.attempts, || self.inner.audit())
+    }
+}
+```
+
+- **The list names the method too**, as `audit` here: it is forwarded
+  in those builds. So listing a method the block writes or marks under a
+  `#[cfg]` is right, and means "forward it in the other builds".
+- **The list does not name it, and the trait gives it a default**: it is
+  left to the trait's default in those builds, as a hand-written impl
+  has it.
+- **The list does not name it, and it is required**, as `get` here: it
+  has no body in those builds, and that is an error there, on the item:
+
+  ```text
+  error: `get` has no default body in `Store`, and this block holds it under a `#[cfg]` only, so the other builds have nothing for it; list it in `forward(..)` to forward it there, or write it for them too
+  ```
+
+  A hand-written impl gets rustc's E0046 in the same builds.
+
+The reason is the case that showed it. A wrapper writes a method under a
+feature of its own crate. Another crate in the build turns on the trait
+crate's feature alone, so the trait's method is there and the wrapper's
+is compiled out. Forwarded there, the method would run unwrapped, and
+nobody named it to be forwarded. It runs the trait's default instead,
+as the hand-written impl does.
+
+A block without `forward(..)` is as before: there, a method under a
+`#[cfg]` that is off is forwarded (see [Marks under `#[cfg]`](#marks-under-cfg)).
+
+### Where the option goes
+
+- **On a partial impl block's attribute only.** On the enum's or the
+  struct's own attribute it is an error, because that attribute forwards
+  every method of the trait, and there is no block to account for:
+
+  ```text
+  error: `forward(..)` lists the methods a partial impl block forwards as they are, and goes on the block's attribute; the struct's own attribute forwards every method of the trait
+  ```
+
+  On an enum, it reads "the enum's own attribute".
+- **Beside other attributes.** An attribute such as
+  `#[async_trait::async_trait]` on the block may be above or below
+  `#[whichever::dispatch(forward(..))]`. The list may run over many
+  lines.
+- **Over a [restatement](restatements.md)**, the trait is the list the
+  restatement gives. So the check covers the methods the restatement
+  lists, and cannot see the real trait's other methods. A name the
+  restatement does not list is an error:
+
+  ```text
+  error: the restatement of `Thing` lists no method `second`, so `forward(..)` has nothing to forward by that name; list `second` there to forward it
+  ```

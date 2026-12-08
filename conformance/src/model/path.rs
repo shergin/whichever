@@ -67,6 +67,31 @@ pub struct PathDescriptor {
     /// writes, a mark beside the method written in full or the method
     /// beside a mark, if any.
     pub beside: Option<Beside>,
+    /// The list of methods forwarded as they are, `forward(..)`, an
+    /// attribute gives, if any.
+    pub forward: Option<ForwardList>,
+}
+
+/// `forward(..)` on an attribute: on a partial block's, the methods the
+/// block forwards as they are, with which the block accounts for every
+/// method of the trait; on the subject's own, a sentence
+/// (a-block-may-account-for-every-method.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForwardList {
+    /// Whether the control method is listed, first, wherever the block
+    /// does not mark it.
+    pub control: bool,
+    /// The entries after the control method's, in order.
+    pub entries: &'static [&'static str],
+    /// Whether the list is on the subject's own attribute rather than a
+    /// partial block's.
+    pub on_subject: bool,
+    /// Whether the block writes `m` in full under `#[cfg(any())]`, a `cfg`
+    /// that does not hold, beside the list.
+    pub written_off: bool,
+    /// The path the cell forwards as, which is the same block or attribute
+    /// without the list.
+    pub alone: Path,
 }
 
 /// A second item named `m` in a partial block, beside the path's own: a
@@ -119,6 +144,20 @@ pub struct PairOfItems {
     pub mark: &'static str,
 }
 
+impl ForwardList {
+    /// Returns the entries as the list spells them, the control method's
+    /// first where it is listed and `control_marked`, whether the block
+    /// marks the control method, is false.
+    pub fn spelled(&self, control_marked: bool) -> Vec<&'static str> {
+        let mut entries = Vec::new();
+        if self.control && !control_marked {
+            entries.push("base");
+        }
+        entries.extend(self.entries);
+        entries
+    }
+}
+
 /// A marked method of a partial block whose name the trait does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unclaimed {
@@ -128,6 +167,8 @@ pub struct Unclaimed {
     pub mark: &'static str,
     /// Whether it has a body for the variants the mark does not name.
     pub body: bool,
+    /// The predicate of the `#[cfg]` the marked method is under, if any.
+    pub cfg: Option<&'static str>,
 }
 
 /// A name the trait under test never had, and no method's typo.
@@ -168,9 +209,25 @@ impl Path {
             follows_cfg: true,
             unclaimed: None,
             beside: None,
+            forward: None,
         };
-        let unclaimed = |name, mark, body| PathDescriptor {
-            unclaimed: Some(Unclaimed { name, mark, body }),
+        let listed = |alone: Path, entries, written_off| PathDescriptor {
+            forward: Some(ForwardList {
+                control: true,
+                entries,
+                on_subject: alone == Path::Attribute,
+                written_off,
+                alone,
+            }),
+            ..alone.descriptor()
+        };
+        let unclaimed = |name, mark, body, cfg| PathDescriptor {
+            unclaimed: Some(Unclaimed {
+                name,
+                mark,
+                body,
+                cfg,
+            }),
             ..with(Site::Block, Form::Forwarded, None, false)
         };
         let mark_beside_written = |mark, cfg, own_cfg| PathDescriptor {
@@ -219,10 +276,11 @@ impl Path {
                 unread_cfg: Some("any()"),
                 ..with(Site::Block, Form::Forwarded, None, true)
             },
-            Path::BlockDefaultGone => unclaimed(GONE, "default", false),
-            Path::BlockStarGone => unclaimed(GONE, "*", false),
-            Path::BlockSomeGone => unclaimed(GONE, "A", true),
-            Path::BlockStarTypo => unclaimed(TYPO, "*", false),
+            Path::BlockDefaultGone => unclaimed(GONE, "default", false, None),
+            Path::BlockStarGone => unclaimed(GONE, "*", false, None),
+            Path::BlockSomeGone => unclaimed(GONE, "A", true, None),
+            Path::BlockStarTypo => unclaimed(TYPO, "*", false, None),
+            Path::BlockDefaultGoneOff => unclaimed(GONE, "default", false, Some("any()")),
             Path::BlockDefaultUnconditional => PathDescriptor {
                 follows_cfg: false,
                 ..with(Site::Block, Form::Default, Some("default"), true)
@@ -242,6 +300,31 @@ impl Path {
                 }),
                 ..with(Site::Block, Form::Default, Some("default"), true)
             },
+            Path::BlockForward => listed(Path::Block, &["m"], false),
+            Path::BlockForwardMissing => listed(Path::Block, &[], false),
+            Path::BlockForwardEmpty => {
+                let mut empty = listed(Path::Block, &[], false);
+                if let Some(list) = empty.forward.as_mut() {
+                    list.control = false;
+                }
+                empty
+            }
+            Path::BlockForwardTwice => listed(Path::Block, &["m", "m"], false),
+            Path::BlockForwardTypo => listed(Path::Block, &[TYPO], false),
+            Path::BlockForwardWritten => listed(Path::BlockWritten, &["m"], false),
+            Path::BlockForwardStar => listed(Path::BlockStar, &["m"], false),
+            Path::BlockForwardWrittenUnlisted => listed(Path::BlockWritten, &[], false),
+            // The list does not name `m`, so this build leaves it to the
+            // trait's default with no mark, as a restatement that does not
+            // list it does.
+            Path::BlockForwardWrittenOff => PathDescriptor {
+                form: Form::Default,
+                mark: None,
+                in_block: false,
+                ..listed(Path::BlockDefault, &[], true)
+            },
+            Path::BlockForwardWrittenOffListed => listed(Path::Block, &["m"], true),
+            Path::AttributeForward => listed(Path::Attribute, &["m"], false),
         }
     }
 }

@@ -107,13 +107,34 @@ pub(crate) fn expand_dispatchable(
             });
             Builds::Under(Predicate::all(terms.collect())).attribute(Span::call_site())
         });
-        let mut selected = captured.clone();
-        selected
+        let exists = |item: &TraitItem| match predicate_of(item, &predicates) {
+            Some(index) => holds(index),
+            None => true,
+        };
+        // The methods this combination leaves out, which the carrier names:
+        // a block that marks or lists one is right, in a build that has
+        // nothing for it to apply to, and a name the trait has in no build
+        // is a misspelling or a method that is gone. A method declared once
+        // per predicate is left out only where none of its declarations
+        // exists.
+        let method = |item: &TraitItem| match item {
+            TraitItem::Fn(function) => Some(function.sig.ident.clone()),
+            _ => None,
+        };
+        let present: Vec<Ident> = captured
             .items
-            .retain(|item| match predicate_of(item, &predicates) {
-                Some(index) => holds(index),
-                None => true,
-            });
+            .iter()
+            .filter(|item| exists(item))
+            .filter_map(method)
+            .collect();
+        let mut absent: Vec<Ident> = vec![];
+        for name in captured.items.iter().filter_map(method) {
+            if !present.contains(&name) && !absent.contains(&name) {
+                absent.push(name);
+            }
+        }
+        let mut selected = captured.clone();
+        selected.items.retain(exists);
         let provided = signatures_only(&mut selected);
         // The captured tokens expand inside the enum's crate, where
         // `crate::` would name the wrong crate; `$crate` resolves to this
@@ -127,6 +148,7 @@ pub(crate) fn expand_dispatchable(
                 tokens: &selected,
                 remote: remote.as_ref(),
                 provided: &provided,
+                absent: &absent,
             },
         )
     });
@@ -391,5 +413,151 @@ mod tests {
             "the trait's `#[dispatch]` is consumed; the carrier's stays"
         );
         assert!(expanded.contains("provided { same }"));
+    }
+
+    /// Returns the names in the `absent { .. }` segment of `tokens`, at any
+    /// depth, once for each segment.
+    fn absent_segments(tokens: TokenStream2) -> Vec<Vec<String>> {
+        let mut segments = vec![];
+        let mut previous: Option<TokenTree> = None;
+        for token in tokens {
+            if let TokenTree::Group(group) = &token {
+                match &previous {
+                    Some(TokenTree::Ident(ident)) if ident == "absent" => {
+                        let names = group
+                            .stream()
+                            .into_iter()
+                            .filter_map(|token| match token {
+                                TokenTree::Ident(ident) => Some(ident.to_string()),
+                                _ => None,
+                            })
+                            .collect();
+                        segments.push(names);
+                    }
+                    _ => segments.extend(absent_segments(group.stream())),
+                }
+            }
+            previous = Some(token);
+        }
+        segments
+    }
+
+    /// Returns each definition of the carrier the trait expands to: the
+    /// `cfg` it is written under, spelled, and the names its `absent`
+    /// segment holds.
+    fn carriers(item_trait: ItemTrait) -> Vec<(Option<String>, Vec<String>)> {
+        let expanded =
+            expand_dispatchable(item_trait, syn::parse_str("name = unit").unwrap(), 1, 1)
+                .expect("an expansion");
+        let file: syn::File = syn::parse2(expanded).expect("items");
+        file.items
+            .into_iter()
+            .filter_map(|item| match item {
+                syn::Item::Macro(definition) => Some(definition),
+                _ => None,
+            })
+            .map(|definition| {
+                let condition = definition
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.path().is_ident("cfg"))
+                    .map(|attr| attr.to_token_stream().to_string());
+                let mut segments = absent_segments(definition.mac.tokens);
+                assert_eq!(segments.len(), 1, "one segment per definition");
+                (condition, segments.remove(0))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_definition_names_the_methods_its_combination_leaves_out() {
+        let found = carriers(parse_quote!(
+            trait Store {
+                fn get(&self) -> u32;
+                #[cfg(feature = "compaction")]
+                fn compact(&self) -> u32;
+                #[cfg(feature = "compaction")]
+                fn vacuum(&self) -> u32 {
+                    0
+                }
+                #[cfg(unix)]
+                fn sync(&self);
+                #[cfg(unix)]
+                type Handle;
+                #[cfg(unix)]
+                const SYNCED: bool = true;
+            }
+        ));
+        let spelled = |attr: syn::Attribute| Some(attr.to_token_stream().to_string());
+        let names = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(
+            found,
+            vec![
+                (
+                    spelled(parse_quote!(#[cfg(all(not(feature = "compaction"), not(unix)))])),
+                    names(&["compact", "vacuum", "sync"]),
+                ),
+                (
+                    spelled(parse_quote!(#[cfg(all(feature = "compaction", not(unix)))])),
+                    names(&["sync"]),
+                ),
+                (
+                    spelled(parse_quote!(#[cfg(all(not(feature = "compaction"), unix))])),
+                    names(&["compact", "vacuum"]),
+                ),
+                (
+                    spelled(parse_quote!(#[cfg(all(feature = "compaction", unix))])),
+                    names(&[]),
+                ),
+            ],
+            "the type and the const under `unix` are not named"
+        );
+    }
+
+    #[test]
+    fn a_method_declared_under_two_predicates_is_left_out_where_neither_holds() {
+        let found = carriers(parse_quote!(
+            trait Store {
+                #[cfg(unix)]
+                fn sync(&self);
+                #[cfg(windows)]
+                fn sync(&self);
+            }
+        ));
+        let spelled = |attr: syn::Attribute| Some(attr.to_token_stream().to_string());
+        let mut found = found;
+        found.sort();
+        let mut expected = vec![
+            (
+                spelled(parse_quote!(#[cfg(all(not(unix), not(windows)))])),
+                vec!["sync".to_owned()],
+            ),
+            (
+                spelled(parse_quote!(#[cfg(all(unix, not(windows)))])),
+                vec![],
+            ),
+            (
+                spelled(parse_quote!(#[cfg(all(not(unix), windows))])),
+                vec![],
+            ),
+            (spelled(parse_quote!(#[cfg(all(unix, windows))])), vec![]),
+        ];
+        expected.sort();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_trait_without_a_cfg_writes_the_segment_empty() {
+        let found = carriers(parse_quote!(
+            trait Store {
+                fn get(&self) -> u32;
+                fn purge(&self) -> u32 {
+                    0
+                }
+            }
+        ));
+        assert_eq!(found, vec![(None, vec![])]);
     }
 }

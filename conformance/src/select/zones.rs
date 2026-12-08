@@ -331,9 +331,9 @@ pub const ZONES: &[Zone] = &[
     },
     Zone {
         name: "unclaimed-marks",
-        summary: "a partial block's mark for a method the trait does not have, `default`, `*` and a variant with a body on a name it never had, `*` on a typo, and `default` without the `#[cfg]` of a method compiled out, over a few subjects and their variants, in the trait's module and in another crate",
+        summary: "a partial block's mark for a method the trait does not have, `default`, `*` and a variant with a body on a name it never had, `*` on a typo, `default` on a name it never had under a `#[cfg]` that does not hold, and `default` without the `#[cfg]` of a method compiled out, which is passed over, over a few subjects and their variants, in the trait's module and in another crate",
         vary: &[
-            ("path", &["block-default-gone", "block-star-gone", "block-some-gone", "block-star-typo", "block-default-unconditional"]),
+            ("path", &["block-default-gone", "block-star-gone", "block-some-gone", "block-star-typo", "block-default-gone-off", "block-default-unconditional"]),
             ("item", &["none", "cfg-off"]),
             ("s0", &["plain", "deref-box", "struct", "struct-named"]),
             ("s1", &["none", "plain", "unit"]),
@@ -348,6 +348,21 @@ pub const ZONES: &[Zone] = &[
             ("path", &["block-written-default", "block-written-star", "block-written-default-off", "block-written-default-same", "block-written-off-default"]),
             ("qual", &["plain", "provided"]),
             ("s0", &["plain", "deref-box", "struct"]),
+            ("s1", &["none", "plain", "unit"]),
+            ("home", &["local", "crate"]),
+        ],
+        fixed: &[],
+    },
+    Zone {
+        name: "forward-lists",
+        summary: "a partial block that lists the methods it forwards as they are, `forward(..)`: a list that accounts for every method, one that leaves `m` out or names nothing, an entry given twice, a typo of `m`, an entry for `m` beside `m` written or marked, `m` written and unlisted, and written under a `#[cfg]` that does not hold, unlisted and listed; and the list on the subject's own attribute; over required and provided methods under no `#[cfg]`, one that holds and one that does not, a receiver that cannot be forwarded, the restatement that lists the control method alone, a few subjects and their variants, in the trait's module and in another crate",
+        vary: &[
+            ("path", &["block-forward", "block-forward-missing", "block-forward-empty", "block-forward-twice", "block-forward-typo", "block-forward-written", "block-forward-star", "block-forward-written-unlisted", "block-forward-written-off", "block-forward-written-off-listed", "attribute-forward"]),
+            ("item", &["none", "cfg-on", "cfg-off"]),
+            ("qual", &["plain", "provided"]),
+            ("recv", &["ref", "rc"]),
+            ("decl", &["dispatchable", "remote-base"]),
+            ("s0", &["plain", "struct"]),
             ("s1", &["none", "plain", "unit"]),
             ("home", &["local", "crate"]),
         ],

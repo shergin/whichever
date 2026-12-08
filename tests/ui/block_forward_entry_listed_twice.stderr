@@ -1,0 +1,5 @@
+error: `name` is listed twice in `forward(..)`; list it once
+  --> tests/ui/block_forward_entry_listed_twice.rs:24:42
+   |
+24 | #[whichever::dispatch(forward(name, get, name))]
+   |                                          ^^^^

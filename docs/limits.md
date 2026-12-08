@@ -396,11 +396,14 @@ A [partial impl block](partial-impl-blocks.md) is a trait impl with
   trait's methods, each looked up in the block. So rustc never sees the
   name on a mark, and a mark for a method the trait renamed or removed
   would apply to nothing, losing its body and leaving the method you
-  meant forwarded. You get an error on the method's name, with
-  "did you mean" where a method of the trait is a typo away, and the
-  impl is still written without the mark. Correct the name, or drop the
-  mark. For a trait method under `#[cfg]`, see
-  [`#[cfg]`](#cfg). Over a restatement, the trait is the list the
+  meant forwarded. A mark on a name the trait has in no build gets an
+  error on the method's name, with "did you mean" where a method of the
+  trait is a typo away, and the impl is still written without the mark.
+  Correct the name, or drop the mark. A mark for a method the trait has
+  under a `#[cfg]` that is off in this build is no error: the carrier
+  macro names the methods each build leaves out, and the mark is passed
+  over. Behind a carrier macro written by an older `whichever`, it is
+  the error; see [`#[cfg]`](#cfg). Over a restatement, the trait is the list the
   restatement gives: drop a `#[dispatch(default)]` for a method it does
   not list, which is left to the trait's default already, and add a
   method you mark to forward to the list
@@ -417,6 +420,23 @@ A [partial impl block](partial-impl-blocks.md) is a trait impl with
   builds the written method leaves. For a method and a mark both under a
   `#[cfg]`, see [`#[cfg]`](#cfg), and
   [A method is written in full or marked, not both](partial-impl-blocks.md#a-method-is-written-in-full-or-marked-not-both).
+- **`forward(..)` goes on a partial impl block's attribute.** It lists
+  the methods the block forwards as they are, so that the block accounts
+  for every method of the trait. The enum's or the struct's own
+  attribute forwards every method and has no block to account for, so
+  `forward(..)` there is an error on `forward`, and the impl is written
+  without it. Put it on the attribute of the partial impl block that
+  implements the trait, or leave it off.
+- **`forward(..)` accounts for methods only.** Associated types and
+  consts need no entry and are not checked: an override or the first
+  variant supplies them as before.
+- **Over a restatement, `forward(..)` sees only the methods the
+  restatement lists.** The trait the block reads is the restatement, so
+  a method the real trait has and the restatement does not list is
+  neither required in the block nor reported when the real trait gains
+  it; it is left to the real trait's default. An entry for such a method
+  is an error that says to list it in the restatement to forward it. See
+  [Account for every method with `forward(..)`](partial-impl-blocks.md#where-the-option-goes).
 
 The `#[cfg]` rules for the other items a block cannot read are under
 [When and where you see the error](#when-and-where-you-see-the-error).
@@ -614,19 +634,44 @@ once, whatever attributes it has. See [options.md](options.md).
   `#[dispatch(mismatch = ..)]`, which travels under the method's `cfg`.
   For another crate's trait, write the enum's attribute twice, under
   `cfg_attr` with the trait's predicate.
-- **A mark in a partial impl block names a method the trait has in this
-  build.** A method the trait declares under a `#[cfg]` that is off is
-  not in that build's trait, so a mark for it names nothing and you get
-  an error on the method's name. Put the mark under the same `#[cfg]` as
-  the trait method, as a hand-written override needs, or rustc gives
-  E0407. When that `#[cfg]` is a feature of the trait's crate, give your
-  crate a feature that turns it on, `purge = ["service/purge"]`, and put
-  the mark under yours. If another crate in the build turns on the trait
-  crate's feature alone, your mark is then compiled out and the method is
-  forwarded; a wrapper that has to keep the method at the default in
-  every build depends on the feature outright and writes the mark
-  without a `#[cfg]`. See
+- **A mark for a method the trait leaves out needs a carrier macro
+  written by this `whichever` or a later one.** The carrier macro names
+  the methods each build of the trait leaves out, so a mark written
+  without a `#[cfg]` for a method under a `#[cfg]` that is off is passed
+  over in that build. A carrier macro written by an older `whichever`
+  does not name them, so there such a mark cannot be told from a
+  misspelt one, and you get an error on the method's name. Put the mark
+  under the same `#[cfg]` as the trait method; for a feature of the
+  trait's crate, a feature of your crate that turns it on,
+  `purge = ["service/purge"]`. Or build the trait's crate with this
+  version of `whichever`. Associated types and consts are not named this
+  way, only methods. A method written in full is emitted as written, so
+  it needs the trait method's `#[cfg]` in any case, or rustc gives
+  E0407. See
   [A trait method under `#[cfg]`](partial-impl-blocks.md#a-trait-method-under-cfg).
+- **An entry of `forward(..)` for a method the trait leaves out needs a
+  carrier macro written by this `whichever` or a later one**, for the
+  same reason. With one, the entry is passed over in the builds without
+  the method. Behind an older carrier macro, it is an error on the entry,
+  ending "a method under a `#[cfg]` that does not hold in this build is
+  marked in the block under that `#[cfg]`, until the trait's crate is
+  built with this `whichever`". Take the entry out and mark the method in
+  the block under the trait method's `#[cfg]`, or build the trait's crate
+  with this version of `whichever`. See
+  [`forward(..)` and `#[cfg]`](partial-impl-blocks.md#forward-and-cfg).
+- **Under `forward(..)`, an item under a `#[cfg]` leaves its method
+  forwarded in the other builds only if the list names it.** With the
+  list, a block forwards what the list names and what it marks, and
+  nothing else, so that nothing is forwarded that nobody named. Where
+  the item's `#[cfg]` is off, a provided method the list does not name
+  runs the trait's default, as in a hand-written impl. A required method
+  has no body there, and that is an error on the item in those builds:
+  "`get` has no default body in `Store`, and this block holds it under a
+  `#[cfg]` only, so the other builds have nothing for it; list it in
+  `forward(..)` to forward it there, or write it for them too". A
+  hand-written impl gets rustc's E0046 in the same builds. List the
+  method to forward it there, or write it for the other builds too. See
+  [`forward(..)` and `#[cfg]`](partial-impl-blocks.md#forward-and-cfg).
 - **A `#[dispatch(default)]` beside a method of its name written in full
   is seen only under the same `#[cfg]`, spelled the same.** A macro
   cannot evaluate a predicate, so the attribute compares their spelling.
@@ -762,6 +807,21 @@ them. These rules decide where and when you see it:
   method of its name written in full, which follows the mark's `#[cfg]`;
   and a macro invocation. Where the `cfg` is off, the block is read without the item
   and forwards as usual.
+- **The errors of a block's `forward(..)` are on the list, in every
+  build.** A method the block does not write, mark or list is one error
+  on `forward`, naming every such method; an entry that names no method,
+  is listed twice, or names a method the block writes or marks without a
+  `#[cfg]` is an error on that entry. A method written or marked under a
+  `#[cfg]` of the block's own accounts for its name in every build, since
+  features are unified across a build and counting per build could make
+  a method missing with no edit to the block. A listed method that
+  cannot be forwarded gets its error on its name in the list. The impl is
+  still written, forwarding what the block does not hold, so each error
+  is the only one.
+- **Under `forward(..)`, a required method the block holds under a
+  `#[cfg]` only, and does not list, is an error where that `#[cfg]` is
+  off**, on the item. It follows the item's `#[cfg]` the other way round:
+  it is in the builds that leave the item out.
 - **A rejected enum is still emitted**, so the derives, `use`s and impl
   blocks around it still compile.
 - **A trait method that cannot be forwarded is still written, with the

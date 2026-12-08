@@ -1,0 +1,5 @@
+error: the restatement of `Thing` lists no method `second`, so `forward(..)` has nothing to forward by that name; list `second` there to forward it
+  --> tests/ui/block_forward_entry_a_restatement_does_not_list.rs:31:38
+   |
+31 | #[whichever::dispatch(forward(first, second))]
+   |                                      ^^^^^^

@@ -37,6 +37,7 @@ and is not read either.
 | [`#[dispatch]`](#the-marked-field) | on one field of a variant | Picks the field to forward to, in a variant with several fields or a named one. |
 | [`remote = path`](restatements.md#enums-from-other-crates) | on the enum or the struct | Restates an enum or a struct another crate defines, so you can dispatch traits on it. |
 | [`#[dispatch(Trait)]`](structs.md#several-traits-several-fields) | on a field of a struct | Makes the field the target of `Trait`. |
+| [`forward(method, ..)`](#forwardmethod--the-methods-a-block-forwards-as-they-are) | on a partial impl block's attribute | The methods the block forwards as they are. The block must then account for every method of the trait. |
 
 ## `Name = Type`: override an associated type
 
@@ -414,6 +415,45 @@ and its `via_mut`.
 that borrow the target mutably. Given alone, it replaces the variant's
 `via_mut` only, and the variant's `via` still serves the other methods.
 See [A route for a mutable borrow](routes.md#a-route-for-a-mutable-borrow).
+
+## `forward(method, ..)`: the methods a block forwards as they are
+
+A [partial impl block](partial-impl-blocks.md) forwards every method it
+does not hold, a method the trait gains later included. `forward(..)` on
+the block's attribute lists the methods the block forwards as they are.
+The block must then account for every method of the trait, so a new one
+is a build error until you decide what the block does with it:
+
+```rust
+#[whichever::dispatch(forward(name, audit))]
+impl Store for Retrying {
+    fn get(&self, key: &str) -> Result<u32, String> {
+        retry(self.attempts, || self.inner.get(key))
+    }
+
+    /// A retry would repeat the side effect.
+    #[dispatch(default)]
+    fn rotate(&self) -> Result<u32, String>;
+}
+```
+
+- **The rule.** Every method of the trait, required or provided, is
+  written in the block, marked in it, or named in the list. `forward()`
+  with an empty list is valid: then every method is written or marked.
+- **What is forwarded.** With the list, the block forwards what the list
+  names and what it marks, and nothing else. So in a build where a
+  method the block writes under a `#[cfg]` is compiled out, it is
+  forwarded only if the list names it too; otherwise it runs the trait's
+  default, and a required method is an error there.
+- **Where it goes.** On a partial impl block's attribute only, of an enum
+  or of a struct. On the enum's or the struct's own attribute it is an
+  error, because that attribute forwards every method of the trait.
+- **Methods only.** Associated types and consts need no entry.
+- **When to leave it off.** A wrapper that only passes calls on wants
+  every new method forwarded.
+
+The errors, `#[cfg]` and restatements are in
+[Account for every method with `forward(..)`](partial-impl-blocks.md#account-for-every-method-with-forward).
 
 ## Dispatching several traits
 

@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: An entry of a partial block's `forward(..)` for a method the trait compiles out in this build, which its carrier names, is passed over, and the method is forwarded in the builds that have it, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=block-forward item=cfg-off
+witness: s0=struct s1=none path=block-forward-twice item=cfg-off home=crate
+
+find:
+                if signatures.compiles_out(&name) {
+replace:
+                if false && signatures.compiles_out(&name) {

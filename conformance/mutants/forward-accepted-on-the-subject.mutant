@@ -1,0 +1,10 @@
+file: macros/src/dispatch.rs
+breaks: `forward(..)` on the enum's or the struct's own attribute is one sentence on the keyword, since that attribute forwards every method and there is no block to account for, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=attribute-forward
+witness: s0=struct s1=none path=attribute-forward home=crate
+
+find:
+        if let Some(list) = attribute.options.forward.take() {
+replace:
+        if let Some(list) = attribute.options.forward.take().filter(|_| false) {

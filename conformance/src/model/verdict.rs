@@ -164,6 +164,9 @@ pub fn verdict(cell: &Cell) -> Verdict {
             return Verdict::NonCanonical;
         }
     }
+    if let Some(verdict) = listed(cell) {
+        return verdict;
+    }
     if let Some(verdict) = unclaimed(cell) {
         return verdict;
     }
@@ -453,20 +456,28 @@ fn unread(cell: &Cell) -> Option<Verdict> {
 }
 
 /// A partial block's mark for a method the trait does not have, or `None`
-/// where every mark the block holds names one. "A mark names a method the
-/// trait has in the build the mark is in. One that does not is one
-/// sentence on the method's name, with the closest name where one is a
-/// typo away, and the impl is written without the mark, so the sentence
-/// stands alone" (a-mark-for-no-method-is-a-sentence.md). The cell is
-/// therefore judged as a block silent about `m`, the sentence added.
+/// where every mark the block holds names one. "A mark or a listed name
+/// for such a method", one the carrier names as left out of this build,
+/// "is right, has nothing to apply to in that build, and is passed over
+/// without a word. A name that is neither a method of this build nor one
+/// the carrier leaves out is in no build of the trait, and is the
+/// sentence" (the-carrier-names-the-methods-a-build-leaves-out.md), on the
+/// method's name, with the closest name where one is a typo away, "and the
+/// impl is written without the mark, so the sentence stands alone"
+/// (a-mark-for-no-method-is-a-sentence.md). The cell is therefore judged
+/// as a block silent about `m`, the sentence added where there is one.
 ///
-/// The trait is the one this build has: a mark for `m` without the
-/// `#[cfg]` the trait method is under names nothing where that `cfg` does
-/// not hold, while a mark under it is in no such build, which `cfg-off`
-/// beside `block-default` keeps passing. "Over a restatement the trait is
-/// the list the restatement gives", so a mark on `m` beside a restatement
-/// that lists the control method alone is the sentence in the list's
-/// words, as `#[dispatch(default)]` or as a mark that forwards.
+/// A mark for `m` without the `#[cfg]` the trait method is under is for a
+/// method the carrier leaves out where that `cfg` does not hold, and is
+/// passed over there; a mark under it is in no such build. Either way
+/// `cfg-off` forwards as `block` does. "What a mark under its own `#[cfg]`
+/// does is as it was: it is in the block where the `#[cfg]` holds, and so
+/// is what there is to say about it", so a name the trait never had,
+/// marked under a `cfg` that does not hold, says nothing. "Over a
+/// restatement the trait is the list the restatement gives", so a mark on
+/// `m` beside a restatement that lists the control method alone is the
+/// sentence in the list's words, as `#[dispatch(default)]` or as a mark
+/// that forwards.
 ///
 /// A name the trait never had and a typo of `m` are crossed with the
 /// subject, its variants and the trait's home alone, over the
@@ -534,6 +545,16 @@ fn unclaimed(cell: &Cell) -> Option<Verdict> {
         path: Path::Block,
         ..*cell
     };
+    // `any()` is the model's `cfg` that does not hold. A mark for `m`
+    // outside a restatement is for a method this build leaves out, which
+    // the carrier names.
+    let reported = match path.unclaimed {
+        Some(unclaimed) => unclaimed.cfg != Some("any()"),
+        None => unlisted,
+    };
+    if !reported {
+        return Some(verdict(&silent));
+    }
     let expected = Expected {
         limit,
         anchor: Anchor::BlockSignature,
@@ -547,6 +568,203 @@ fn unclaimed(cell: &Cell) -> Option<Verdict> {
         // A rejected cell predicts no sentence beside rustc's error.
         Verdict::Rejected { .. } => {
             Verdict::Unmodelled("a mark for no method beside a forwarding no hand can write")
+        }
+        Verdict::Malformed(_) => Verdict::NonCanonical,
+        other @ (Verdict::NonCanonical | Verdict::Unmodelled(_)) => other,
+    })
+}
+
+/// An attribute that lists the methods forwarded as they are,
+/// `forward(..)`, or `None` where no attribute gives the list. "With it the
+/// block accounts for every method of the trait": each "is written in the
+/// block, marked in it, or named in the list"; "the methods it does not
+/// account for are one sentence on `forward`, naming all of them"; "an
+/// entry is one sentence on its own name when it is given twice, when the
+/// block writes or marks that method too, and when the trait has no such
+/// method, with the closest name where one is a typo away", the block
+/// writing or marking it "without a `#[cfg]`, which leaves the entry no
+/// build"; "a listed
+/// method that cannot be forwarded has its sentence on its name in the
+/// list"; and "the impl is written either way, forwarding what the block
+/// does not hold, so each sentence stands alone"
+/// (a-block-may-account-for-every-method.md). The cell is therefore judged
+/// as the same block without the list, its sentences added. "A method is
+/// accounted for by its name. An item under a `#[cfg]` accounts for it in
+/// every build", and "an entry for a method the trait compiles out is
+/// passed over"; "in the builds an item under a `#[cfg]` leaves, a method
+/// the list names too is forwarded; one it does not name is left to the
+/// trait's default, as a hand-written impl has it there, and a required
+/// method has no body, which is one sentence in those builds", on the
+/// conditional item; "over a restatement the trait is the list the
+/// restatement gives". "On the enum's or the struct's own attribute the
+/// option is a sentence", on its keyword, and the impl is the attribute's
+/// (partial-impl-blocks.md, "Where the option goes").
+///
+/// The lists are crossed with the subject, its variants, the trait's home,
+/// the method's `#[cfg]` and whether it is provided, over the dispatchable
+/// trait, whose methods are `base` and `m`; a receiver that cannot be
+/// forwarded with the lists that name `m` and forward it; and the
+/// restatement that lists the control method alone with the block silent
+/// about `m`, which leaves a provided `m` to the real trait's default. An
+/// entry behind a carrier written by an older `whichever`, a list given
+/// twice, and a list beside another attribute or over many methods are
+/// `tests/ui`'s.
+fn listed(cell: &Cell) -> Option<Verdict> {
+    let path = cell.path.descriptor();
+    let list = path.forward?;
+    let neutral = Cell {
+        s0: cell.s0,
+        s1: cell.s1,
+        s2: cell.s2,
+        home: cell.home,
+        path: cell.path,
+        item: cell.item,
+        qual: cell.qual,
+        recv: cell.recv,
+        decl: cell.decl,
+        ..Cell::neutral()
+    };
+    let signature = matches!(cell.qual, Qualifier::Plain | Qualifier::Provided)
+        && matches!(cell.item, Item::Bare | Item::CfgOn | Item::CfgOff);
+    if *cell != neutral || !signature {
+        return Some(Verdict::NonCanonical);
+    }
+    // A receiver that cannot be forwarded is the sentence of a method the
+    // list names and the impl forwards, which the attribute's own list
+    // never reaches but stands beside.
+    let names_forwarded = matches!(cell.path, Path::BlockForward | Path::AttributeForward);
+    let refused = cell.recv.descriptor().unwrap.is_none();
+    if cell.recv != Receiver::Shared && (!refused || !names_forwarded) {
+        return Some(Verdict::NonCanonical);
+    }
+    match cell.decl {
+        Declaration::Dispatchable => {}
+        Declaration::RemoteBase
+            if matches!(cell.path, Path::BlockForward | Path::BlockForwardMissing)
+                && cell.item == Item::Bare
+                && cell.qual == Qualifier::Provided
+                && cell.recv == Receiver::Shared => {}
+        Declaration::RemoteBase
+        | Declaration::Remote
+        | Declaration::Foreign
+        | Declaration::ForeignIterator
+        | Declaration::Unsafe => return Some(Verdict::NonCanonical),
+    }
+    // Where the block marks the control method, `forward()` is the list
+    // that leaves `m` out.
+    if cell.path == Path::BlockForwardEmpty && !cell.base_reaches_all() {
+        return Some(Verdict::NonCanonical);
+    }
+    let alone = verdict(&Cell {
+        path: list.alone,
+        ..*cell
+    });
+    let mut sentences = Vec::new();
+    let entries = cell.forward_entries();
+    let methods = cell.method_names();
+    if list.on_subject {
+        sentences.push(Expected {
+            limit: Limit::ForwardOnSubject,
+            anchor: Anchor::Attribute,
+        });
+    } else {
+        let mut seen: Vec<&str> = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            // A method the trait compiles out is named by its carrier as
+            // left out of this build.
+            let compiled_out = *entry == "m" && !cell.method_present();
+            let limit = if seen.contains(entry) {
+                Some(Limit::ForwardEntryTwice)
+            } else if !methods.contains(entry) {
+                (!compiled_out).then_some(Limit::ForwardEntryForNoMethod)
+            } else if cell.block_holds_always(entry) {
+                Some(Limit::ForwardEntryHeld)
+            } else {
+                None
+            };
+            seen.push(entry);
+            let Some(limit) = limit else {
+                continue;
+            };
+            // The rendering anchors the last entry alone.
+            if index + 1 != entries.len() {
+                return Some(Verdict::Unmodelled(
+                    "a sentence on an entry of `forward(..)` before the last",
+                ));
+            }
+            sentences.push(Expected {
+                limit,
+                anchor: Anchor::BlockEntry,
+            });
+        }
+        if !cell.forward_unaccounted().is_empty() {
+            sentences.push(Expected {
+                limit: Limit::ForwardUnaccounted,
+                anchor: Anchor::BlockForward,
+            });
+        }
+    }
+    // A method the block lists and forwards is asked for by its name in
+    // the list, so a sentence that it cannot be forwarded is on the
+    // entry, where it is on the trait's method otherwise.
+    let entry_asks = !list.on_subject
+        && entries.contains(&"m")
+        && methods.contains(&"m")
+        && !cell.block_holds("m");
+    // A method the block writes under a `cfg` that does not hold, and the
+    // list does not name, is the trait's default in this build, judged as
+    // a block that leaves it there; where the trait gives it no default
+    // body, the sentence is on the conditional item's name rather than on
+    // the mark a block that leaves it there would hold.
+    let left_to_default = list.written_off && !entries.contains(&"m");
+    let alone = match alone {
+        Verdict::Limit(limits) if left_to_default => Verdict::Limit(
+            limits
+                .into_iter()
+                .map(|expected| match expected.limit {
+                    Limit::DefaultWithoutDefault => Expected {
+                        // The method's name, in the written item's
+                        // signature, which carries no mark, so that the
+                        // method's anchor is that line.
+                        limit: Limit::ForwardConditionalWithoutDefault,
+                        anchor: Anchor::BlockMethod,
+                    },
+                    _ => expected,
+                })
+                .collect(),
+        ),
+        other => other,
+    };
+    Some(match alone {
+        Verdict::Pass if sentences.is_empty() => Verdict::Pass,
+        Verdict::Pass => Verdict::Limit(sentences),
+        Verdict::Limit(limits) => {
+            let mut moved = Vec::new();
+            for expected in limits {
+                if expected.anchor != Anchor::Method || !entry_asks {
+                    moved.push(expected);
+                    continue;
+                }
+                // A sentence on the trait's method about one of the
+                // variants is that variant's arm, written beside the
+                // others, not the method's error as a whole.
+                if !expected.limit.replaces_method() {
+                    return Some(Verdict::Unmodelled(
+                        "a listed method's sentence about one variant",
+                    ));
+                }
+                moved.push(Expected {
+                    anchor: Anchor::BlockEntry,
+                    ..expected
+                });
+            }
+            moved.extend(sentences);
+            Verdict::Limit(moved)
+        }
+        Verdict::Rejected { .. } if sentences.is_empty() => alone,
+        // A rejected cell predicts no sentence beside rustc's error.
+        Verdict::Rejected { .. } => {
+            Verdict::Unmodelled("a list of forwarded methods beside a forwarding no hand can write")
         }
         Verdict::Malformed(_) => Verdict::NonCanonical,
         other @ (Verdict::NonCanonical | Verdict::Unmodelled(_)) => other,
