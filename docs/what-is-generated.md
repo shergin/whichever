@@ -13,6 +13,7 @@ On this page:
   [attributes](#inline-and-other-attributes),
   [generic methods](#generic-methods),
   [boxed receivers](#boxed-receivers),
+  [shared receivers](#shared-receivers),
   [pinned receivers](#pinned-receivers), [futures](#futures),
   [`Self` in arguments](#self-in-arguments),
   [`Self` in return types](#self-in-return-types),
@@ -84,7 +85,10 @@ impl From<Circle> for AnyShape {
 - **Every method is `#[inline]`**, so the optimiser can see through the
   `match` into the payload's method, even across crates.
 - **Nothing else is added**: no trait object, no closure, no conversion
-  the signature does not ask for.
+  the signature does not ask for, and no clone you did not ask for. The
+  one clone there is, of an `Rc` or an `Arc` for a `self: Arc<Self>`
+  method, is written only where a variant says `clone`; see
+  [shared receivers](#shared-receivers).
 - **The `From` impls** let you write `AnyShape::from(circle)` or
   `circle.into()`. You can turn them off, or add `TryFrom` and more; see
   [Options](options.md).
@@ -121,6 +125,7 @@ after the table.
 | method with a default body | The default is ignored: the method is forwarded like any other. |
 | generic method | Forwarded with its generic parameters spelled out when no argument fixes them; see [generic methods](#generic-methods). |
 | `self: Box<Self>` | Works for `deref` variants that hold a `Box`; see [boxed receivers](#boxed-receivers). |
+| `self: Rc<Self>`, `self: Arc<Self>` | Matched through the pointer; works for `deref` variants that hold the same pointer and are marked `clone`, each handed a clone of it; see [shared receivers](#shared-receivers). |
 | `self: Pin<&Self>`, `self: Pin<&mut Self>` | Unpinned, matched and pinned again. Every payload must be `Unpin`; see [pinned receivers](#pinned-receivers). |
 | `async fn` | Each arm is awaited. |
 | `unsafe fn` | Each call is wrapped in `unsafe { }`. |
@@ -271,6 +276,52 @@ pub enum AnyJob {
 
 A plain variant, `Ready(Ready)`, is an error: to call the method, the arm
 would have to box the payload again, and that would allocate.
+
+### Shared receivers
+
+For a method that takes `self: Arc<Self>`, the enum is matched through
+its `Arc`, and the method is called with a clone of the variant's own
+`Arc<Payload>`. So the variant must hold an `Arc` under
+`#[dispatch(deref, clone)]`:
+
+```rust
+#[whichever::dispatchable]
+pub trait Job {
+    fn spawn(self: Arc<Self>);
+}
+
+#[whichever::dispatch(Job)]
+pub enum AnyJob {
+    #[dispatch(deref, clone)]
+    Shared(Arc<Ready>),
+}
+```
+
+The method is:
+
+```rust
+fn spawn(self: Arc<Self>) {
+    match &*self {
+        AnyJob::Shared(inner) => {
+            <<Arc<Ready> as Deref>::Target as Job>::spawn(Clone::clone(inner))
+        }
+    }
+}
+```
+
+A method that returns a boxed future, as `#[async_trait]` writes an
+`async fn`, is forwarded inside a future of its own,
+`Box::pin(async move { match &*self { .. } })`, with the forwarded call
+awaited in it. So your value's pointer lives until that call completes,
+as in a hand-written `async fn`; see
+[What the forwarded method sees](routes.md#what-the-forwarded-method-sees).
+
+`self: Rc<Self>` works the same over an `Rc`. The clone is one
+reference count a call, which the signature does not ask for, so
+nothing is cloned unless the variant says `clone`. A plain variant is an
+error: the arm would have to put the payload in a new `Arc`, and that
+would allocate. See
+[Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
 
 ### Pinned receivers
 

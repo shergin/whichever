@@ -11,8 +11,15 @@ smoke-traits = { path = "../traits" }
 # `unaccounted` adds a block that lists what it forwards and was written
 # before `Ledger` gained `audit`; `check.py` builds it with and without
 # `smoke-traits/audit`.
+#
+# `settled` and `settled-listed` each add a block over `Account`, which
+# `smoke-traits/pinned` defines: one plain, one that lists `settle` in
+# `forward(..)`. Neither builds, with one sentence naming `settle` and its
+# receiver, which `check.py` asserts.
 [features]
 unaccounted = []
+settled = ["smoke-traits/pinned"]
+settled-listed = ["smoke-traits/pinned"]
 
 # A `cfg` of `smoke-traits` must never reach this crate.
 [lints.rust]

@@ -1,10 +1,5 @@
-error: this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`
-  --> tests/ui/rc_self_receiver.rs:5:22
+error: `consume` takes `self: Rc<Self>`, and `A` dereferences an `Rc<A>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on `A`, or implement the method by hand
+  --> tests/ui/rc_self_receiver.rs:22:7
    |
- 5 |     fn consume(self: Rc<Self>) -> u32;
-   |                      ^^^^^^^^
-...
-16 | #[whichever::dispatch(Consume)]
-   |                       ------- in this macro invocation
-   |
-   = note: this error originates in the macro `Consume` (in Nightly builds, run with -Z macro-backtrace for more info)
+22 |     A(Rc<A>),
+   |       ^^^^^

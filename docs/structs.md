@@ -403,7 +403,15 @@ Labelled {}`.
 ## What is different from an enum
 
 - **`#[dispatch(deref)]` on the field** reaches through a `Box` or another
-  pointer, as it does on a variant. `#[dispatch(via = .source(), via_mut =
+  pointer, as it does on a variant. On a field that holds an `Arc`,
+  `#[dispatch(deref, clone)]` forwards the methods that take
+  `self: Arc<Self>` too, so you need not write them by hand: each call
+  hands the payload a clone of the field's `Arc`, one reference count,
+  as `Arc::clone(&self.inner).spawn()` would by hand. The same goes for
+  an `Rc` and `self: Rc<Self>`. In a partial impl block, such a method
+  may then be listed in `forward(..)`. See
+  [Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
+  `#[dispatch(via = .source(), via_mut =
   .source_mut())]` reaches through a getter pair of the field's type, the
   mutable getter for the methods that borrow mutably; see
   [A route for a mutable borrow](routes.md#a-route-for-a-mutable-borrow).

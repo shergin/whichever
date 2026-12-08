@@ -1,0 +1,5 @@
+error: `pinned` is a method of `Task` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+  --> tests/ui/block_forward_leaving_out_a_provided_method_not_forwarded.rs:28:23
+   |
+28 | #[whichever::dispatch(forward(label))]
+   |                       ^^^^^^^

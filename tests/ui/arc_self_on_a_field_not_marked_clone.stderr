@@ -1,0 +1,5 @@
+error: `spawn` takes `self: Arc<Self>`, and `Wrapper` dereferences an `Arc<Base>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on the field, or implement the method by hand
+  --> tests/ui/arc_self_on_a_field_not_marked_clone.rs:22:12
+   |
+22 |     inner: Arc<Base>,
+   |            ^^^^^^^^^

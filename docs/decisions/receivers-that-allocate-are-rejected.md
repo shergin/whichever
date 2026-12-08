@@ -1,6 +1,9 @@
 # Receivers that would allocate are rejected
 
-Status: accepted, 2026-11-02 (0.4.0). Serves rule 1 of the
+Status: accepted, 2026-11-02 (0.4.0). Its answer for `self: Rc<Self>` and
+`self: Arc<Self>` was superseded on 2026-12-07 by
+[A shared pointer is cloned where its holder says so](a-shared-pointer-is-cloned-where-its-holder-says-so.md),
+when the condition below was met; the rest stands. Serves rule 1 of the
 [vision](../vision.md), the output is the hand's. Reopen for `self: Rc<Self>` and `self: Arc<Self>` when a surveyed project
 writes that forwarding by hand and would accept the refcount; it would then
 go behind an explicit option on the enum, never the default. Reopen for

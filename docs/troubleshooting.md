@@ -749,18 +749,126 @@ impl<S: TensorStructure> TensorStructure for DataTensor<S> {
 }
 ```
 
-### "this receiver type is not supported"
+### "a receiver that is not forwarded"
 
 ```text
-error: this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`
+error: `pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; leave it to the trait's default with `#[dispatch(default)] fn pinned(..);` in a `#[whichever::dispatch] impl Service for Wrapper` block, or write it there
 ```
 
-**What it means.** `self: Rc<Self>`, `self: Arc<Self>` and
-`self: Pin<Box<Self>>` would need a refcount or an allocation to forward,
-which hand-written code would not do.
+That is the error for a provided method, one with a default body. For a
+required method, the end reads "write the method in a
+`#[whichever::dispatch] impl` block". For an inherent method, it names
+the method's own way out, such as its body.
 
-**The fix.** Use one of the receivers the error lists, or implement the
-method by hand. See [Receivers][limits-receivers].
+Before this version, the error read "this receiver type is not
+supported; a receiver is ..", and did not name the method. When
+the trait is in another crate, the error cannot point at the method,
+which is written there. It lands on your code instead, such as a
+partial impl block's header, so the method's name in the sentence is
+how you find it.
+
+**What it means.** The method takes `self` in a type the attribute does
+not forward through, such as `self: Pin<Box<Self>>`, `self: &Arc<Self>`
+or a receiver type of your own. `self: Pin<Box<Self>>` would need the
+payload boxed again, which allocates on every call, and the attribute
+writes no arm for the others.
+
+**The fix.** As the error says:
+
+- leave a provided method to the trait's default in a
+  [partial impl block][partial-impl-blocks], as you would by hand:
+
+  ```rust
+  #[whichever::dispatch]
+  impl Service for Wrapper {
+      #[dispatch(default)]
+      fn pinned(self: Pin<Box<Self>>) -> u32;
+  }
+  ```
+
+- or write the method yourself in that block.
+
+A method that takes `self: Rc<Self>` or `self: Arc<Self>` is
+forwarded through a pointer marked `clone`. Where it cannot be, the
+error is the next entry. See [Receivers][limits-receivers].
+
+### "takes `self: Arc<Self>`" on a payload
+
+You get one of these on the payload of each variant, or on the field,
+that a method taking `self: Arc<Self>` or `self: Rc<Self>` cannot reach:
+
+```text
+error: `spawn` takes `self: Arc<Self>`, and `Wrapper` dereferences an `Arc<Base>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on the field, or implement the method by hand
+error: `spawn` takes `self: Arc<Self>`, and `Held` holds a plain `Arc<Base>`; add `#[dispatch(deref, clone)]` to `Held`, or implement the method by hand
+error: `spawn` takes `self: Arc<Self>`, and `Plain` holds a plain `Base`; hold `Arc<Base>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+error: `spawn` takes `self: Arc<Self>`, and `Boxed` dereferences a `Box<Base>`, which is no `Arc` to hand a clone of over; hold `Arc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+error: `spawn` takes `self: Arc<Self>`, and the route `*.inner` of `Through` goes on past its `Arc<Holder>`, the pointer that would be handed over; reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or implement the method by hand
+```
+
+On a variant, the first reads "on `Held`" where a struct's reads "on the
+field". On a struct, the others say "field" where a variant's say
+"variant". The end, "implement the method by hand", is the way out the
+method's path offers: for an inherent method with a body, it names the
+body instead.
+
+**What it means.** To forward the method, the payload has to be handed
+a pointer of its own, of the receiver's kind. Only a variant or a field
+that holds such a pointer under `deref` has one, and handing it over
+means cloning it: one reference count a call, which the signature does
+not ask for. So it is done only where `clone` says so. See
+[Hand the pointer on: `clone`][routes-clone].
+
+**The fix**, by what the variant or the field holds:
+
+- **The pointer, under `deref` alone** (the first): add `clone` beside
+  `deref`.
+
+  ```rust
+  #[whichever::dispatch(Service)]
+  pub struct Wrapper {
+      #[dispatch(deref, clone)]
+      inner: Arc<Base>,
+  }
+  ```
+
+- **The pointer, without `deref`** (the second): mark it
+  `#[dispatch(deref, clone)]`.
+- **A plain payload** (the third): there is no pointer to clone, and a
+  new one would allocate on every call. Hold the payload in an `Arc`
+  marked `#[dispatch(deref, clone)]`, or implement the method by hand.
+- **A `Box` or another pointer** (the fourth), or an `Rc` where the
+  method takes `self: Arc<Self>`: there is no pointer of that kind to
+  clone. Hold the receiver's pointer, or implement the method by hand.
+- **The pointer, with a route that goes on past it** (the fifth), as
+  `#[dispatch(via = *.inner)] Through(Arc<Holder>)`: the method would be
+  called on `inner`, and the pointer to hand over wraps `Holder`. Reach
+  the target with `deref` alone, `#[dispatch(deref, clone)]`, or
+  implement the method by hand.
+
+Through the wrapper, the method sees one more owner of its pointer, so
+`Arc::try_unwrap(self)` in it does not succeed. An `async` method
+returning a boxed future keeps your value's pointer, and the wrapper,
+until the forwarded call completes; see
+[Receivers][limits-receivers].
+
+A neighbouring error is on `clone` itself:
+
+```text
+error: `clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`
+```
+
+`clone` names the pointer `deref` reaches the target through, so write
+the two together, in one `#[dispatch(..)]`.
+
+So is `clone` on a type that is not spelled `Rc<..>` or `Arc<..>`:
+
+```text
+error: `clone` hands a method that takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it is written on, which is read by the name its type ends in, and `Box<Base>` ends in neither; drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`
+```
+
+A macro sees the type as it is spelled and cannot resolve a name, so a
+type alias, such as `type Shared<T> = Arc<T>;`, gets this error too.
+Spell the field `Arc<..>`; a full path, `std::sync::Arc<..>`, is fine.
 
 ### "ends in a method call, which may not lend mutably"
 
@@ -946,7 +1054,10 @@ it or named in the list. This one is none of these, usually because the
 trait gained it since the block was written. Without the option, it
 would be forwarded as it is, and a wrapper that retries or checks its
 other methods would pass it on unwrapped without a word. The impl is
-still written, forwarding the method, so this error is the only one.
+still written, so this error is the only one. Until you decide, a
+provided method stays at the trait's default, since under the list
+nothing is forwarded that nobody named, and a required one is
+forwarded, so that the impl is whole.
 
 **The fix.** Decide what the block does with the method:
 
@@ -1006,8 +1117,9 @@ Each points at one entry of `forward(..)` on a
   as it is.
 
 A listed method that cannot be forwarded, such as one that takes
-`self: Arc<Self>`, gets its usual error, such as "this receiver type is
-not supported", on its name in the list.
+`self: Pin<Box<Self>>`, gets its usual error, such as "`pinned` takes
+`self: Pin<Box<Self>>`, a receiver that is not forwarded", on its name
+in the list.
 
 ### "has no default body in `Store`, and this block holds it under a `#[cfg]` only"
 
@@ -1419,6 +1531,7 @@ reproduces the error helps most.
 [restatements-marks]: restatements.md#marks-in-a-block-over-a-restatement
 [restatements-provided-methods]: restatements.md#list-the-provided-methods-a-payload-overrides
 [routes]: routes.md
+[routes-clone]: routes.md#hand-the-pointer-on-clone
 [structs]: structs.md
 [structs-cannot-be-asked]: structs.md#what-the-fields-type-cannot-be-asked
 [structs-own-header]: structs.md#when-the-impl-needs-its-own-header

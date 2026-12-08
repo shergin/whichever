@@ -252,6 +252,50 @@ through it is still the sentence, which names `via_mut`. A route on a
 method's own mark and `via_mut(name = route)` beside a trait are
 `tests/ui`'s and the behaviour tests'.
 
+The receivers `rc` and `arc`, `self: Rc<Self>` and `self: Arc<Self>`, are
+judged per target, as `box` is
+(`docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md`).
+Two values of `s0` and of `s1`, `deref-rc-clone` and `deref-arc-clone`, hold
+the pointer behind `#[dispatch(deref, clone)]`, and two of `s0` make the
+subject a tuple struct whose one field is a dereferenced `Arc`,
+`struct-deref-arc` without the mark and `struct-deref-arc-clone` with it.
+A target that holds the receiver's kind of pointer, dereferenced and
+marked, is forwarded: the enum is matched through its pointer, `match
+&*self`, and the hand hands the payload a clone of the variant's own,
+`<P0 as Probe>::m(Clone::clone(inner), x)`, as the record spells it. Every
+other target is one sentence on its arm: the pointer there without the
+mark, a pointer of another kind or a route that starts by dereferencing
+one, a route that goes on past the receiver's own kind of pointer,
+`deref-rc-field` under `rc`, whose sentence names `deref` alone as the
+way, and a payload held plain. Every other method over these values is as over
+`deref-rc` and `deref-arc`. The payloads' answer counts the owners of the
+pointer they are handed, and the law calls a twin through a second owner,
+`Rc::clone(&Rc::new(twin))`, so the subject's arm has to hand over the
+variant's pointer with exactly one more owner. Under every variant under
+`#[cfg]` the `match` is by place, as for a reference receiver. A boxed
+future is awaited in a future of its own that the pointer moves into,
+`Box::pin(async move { match &*self { .. } })`, whatever its output, so
+that the subject's pointer lives until the forwarded call is over, as the
+record says; its arms answer the output, a mismatch among them, as where
+the output is converted. Under `rc` that future holds `self: Rc<Self>`
+across its `.await`, which is not `Send`, and is rejected as beside a
+variant over an `Rc`. A trait object under a method that requires `Self: Sized` is that
+sentence alone on its arm.
+Two values of `s0` write `clone` where it cannot apply, each one sentence
+on the word, the impl written beside it: `marked-clone`,
+`A(#[dispatch(clone)] Rc<P0>, u64)`, `clone` without `deref`, read as if
+`deref` were there, and `marked-box-clone`, `A(#[dispatch(deref, clone)]
+Box<P0>, u64)`, a pointer whose type ends in neither name, read as if
+`clone` were not there. A method that takes `self: Rc<Self>` or `self:
+Arc<Self>` says nothing more about that variant. They are crossed with
+the second variant and the receiver, in the zone `misplaced-clones`. The receiver `pin-box`, `self: Pin<Box<Self>>`, is the
+receiver that is not forwarded, one sentence on the method naming it and
+the way out its path offers. A payload that is the pointer held without
+`deref`, `clone` on a variant or a struct's field and given twice, a trait
+object behind the pointer, `self: &Rc<Self>`, and an inherent method under
+these receivers, and `clone` beside a route that is not `deref`, are
+`tests/ui`'s and the behaviour tests'.
+
 The `s1` value `deref-dyn` holds the second payload as a trait object,
 `#[dispatch(deref)] B(Box<dyn Probe>)`, the open set beside the sized
 payloads of `docs/routes.md`. The law builds it from a fresh `P1` and keeps
@@ -412,7 +456,9 @@ not mark it. The impl is written either way, so each cell is judged as
 the same block without the list, its sentences added. Under
 `block-forward` the block is silent about `m` and lists it, and passes as
 `block`; under `block-forward-missing` it lists the control method alone,
-and `m` is the one sentence on `forward`; under `block-forward-empty` it
+and `m` is the one sentence on `forward`, a provided `m` left to the
+trait's default beside it, so that a sentence a forward of it would carry
+is not told, and a required one forwarded; under `block-forward-empty` it
 gives `forward()`, and the sentence names both methods, in the trait's
 order. Under `block-forward-twice` the second entry for `m` is its
 sentence, and under `block-forward-typo` the entry `mm` asks whether `m`
@@ -437,7 +483,9 @@ and a typo still asks about `m`, which other builds have. Under
 sentence on the keyword, and the cell is judged as `attribute`. A
 receiver the attributes cannot forward is crossed with `block-forward`,
 where its sentence is on the entry for `m` rather than on the trait's
-method, and with `attribute-forward`, where it stays on the method; and
+method, with `attribute-forward`, where it stays on the method, and with
+`block-forward-missing`, where it is on the method only where `m` is
+required; and
 over the restatement of `decl=remote-base` the entry for `m` is the
 sentence in the list's words. They are crossed with the subject, its
 variants, the trait's home, the method's `#[cfg]` and whether it is

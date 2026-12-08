@@ -1,3 +1,6 @@
+//! A method taking `self: Rc<Self>` over a variant that dereferences an
+//! `Rc` and does not say `clone`: the sentence names the mark that would
+//! forward it.
 use std::rc::Rc;
 
 #[whichever::dispatchable]
@@ -15,7 +18,8 @@ impl Consume for A {
 
 #[whichever::dispatch(Consume)]
 enum Kind {
-    A(A),
+    #[dispatch(deref)]
+    A(Rc<A>),
 }
 
 fn main() {}

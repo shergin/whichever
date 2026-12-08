@@ -1,0 +1,5 @@
+error: `spawn` takes `self: Arc<Self>`, and the route `*.inner` of `Through` goes on past its `Arc<Holder>`, the pointer that would be handed over; reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or implement the method by hand
+  --> tests/ui/arc_self_through_a_route_past_the_pointer.rs:26:13
+   |
+26 |     Through(Arc<Holder>),
+   |             ^^^^^^^^^^^

@@ -1,0 +1,10 @@
+file: macros/src/forwarding.rs
+breaks: The sentence of a receiver that is not forwarded names the method, since the receiver's own tokens may be another crate's, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` says.
+expect: killed
+witness: recv=pin-box
+witness: s0=struct s1=none recv=pin-box qual=provided
+
+find:
+        format!("`{method}` takes `{spelled}`, a receiver that is not forwarded;
+replace:
+        format!("this method takes `{spelled}`, a receiver that is not forwarded;

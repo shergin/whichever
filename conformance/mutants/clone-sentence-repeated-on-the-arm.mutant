@@ -1,0 +1,10 @@
+file: macros/src/arm.rs
+breaks: A `clone` written where it cannot apply is one sentence on the word, and a method it would have served says nothing more about that variant, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` and `docs/limits.md` say.
+expect: killed
+witness: s0=marked-box-clone s1=none recv=rc
+witness: s0=marked-clone s1=none recv=arc
+
+find:
+            Some(Refusal::NoPointerToClone(_)) if target.clone_told => {
+replace:
+            Some(Refusal::NoPointerToClone(_)) if target.clone_told && false => {

@@ -1,0 +1,10 @@
+file: macros/src/subject.rs
+breaks: A dereferenced `Rc` or `Arc` is cloned for a method that takes `self: Rc<Self>` or `self: Arc<Self>` only where its holder says `clone`, since the clone is a reference count a call, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` says.
+expect: killed
+witness: s0=deref-rc s1=none recv=rc
+witness: s0=struct-deref-arc s1=none recv=arc
+
+find:
+        self.clones && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)
+replace:
+        (self.clones || true) && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)

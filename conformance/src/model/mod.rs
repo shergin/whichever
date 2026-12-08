@@ -441,17 +441,20 @@ impl Cell {
     /// variant is under `#[cfg]` (limits.md). A `self: Box<Self>` receiver
     /// is no reference: the enum is moved out of its box and matched by
     /// value.
+    ///
+    /// Open question: `self: Rc<Self>` and `self: Arc<Self>` are matched
+    /// through their pointer, which lends the subject shared, so the build
+    /// that leaves no variant needs the `match` by place as a reference
+    /// receiver does; the documents name only the reference receivers.
     pub fn matched_by_place(&self) -> bool {
         let by_reference = match self.recv {
             Receiver::Shared
             | Receiver::Exclusive
             | Receiver::PinShared
-            | Receiver::PinExclusive => true,
-            Receiver::Owned
-            | Receiver::Boxed
+            | Receiver::PinExclusive
             | Receiver::Rc
-            | Receiver::Arc
-            | Receiver::PinBoxed => false,
+            | Receiver::Arc => true,
+            Receiver::Owned | Receiver::Boxed | Receiver::PinBoxed => false,
         };
         self.every_under_cfg() && by_reference
     }

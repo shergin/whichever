@@ -1,0 +1,10 @@
+file: macros/src/subject.rs
+breaks: A method that takes `self: Rc<Self>` or `self: Arc<Self>` is forwarded to a variant or a field that holds that pointer behind `deref` and says `clone`, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` says.
+expect: killed
+witness: s0=deref-rc-clone s1=none recv=rc
+witness: s0=struct-deref-arc-clone s1=none recv=arc
+
+find:
+        self.clones && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)
+replace:
+        self.clones && false && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)

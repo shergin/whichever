@@ -137,6 +137,18 @@ impl MethodPlan {
     /// named, not the first alone.
     pub(crate) fn arm(&self, target: &Target, context: &ArmContext) -> Arm {
         match self.refusal(target, context) {
+            // What stops the method here is a `clone` written where it
+            // cannot apply, which has its sentence where the subject is:
+            // the arm only keeps the `match` whole.
+            Some(Refusal::NoPointerToClone(_)) if target.clone_told => {
+                let site = context.site;
+                self.beside_arguments(Arm {
+                    attributes: target.arm_attributes(site),
+                    pattern: target.whole(&context.prefix, site),
+                    value: self.standing_in(site),
+                    site,
+                })
+            }
             Some(refusal) => {
                 // The sentence speaks of the route the receiver takes.
                 let reached = Target {
@@ -184,7 +196,8 @@ impl MethodPlan {
             ReceiverKind::Pinned(Borrow::Exclusive) => Some(Taken::PinnedMutSelf),
             ReceiverKind::Value(Access::Shared | Access::Owned)
             | ReceiverKind::Pinned(Borrow::Shared)
-            | ReceiverKind::Boxed => self.taken(Access::Exclusive).map(Taken::MutArgument),
+            | ReceiverKind::Boxed
+            | ReceiverKind::Shared(_) => self.taken(Access::Exclusive).map(Taken::MutArgument),
         };
         if let Some(taken) = exclusive.filter(|_| target.borrows_mutably_through_a_call()) {
             return Some(Refusal::MethodRouteBorrowedMutably(taken));
@@ -231,9 +244,10 @@ impl MethodPlan {
         let moved = match self.receiver {
             ReceiverKind::Boxed if is_place && moves_the_target => Some(Taken::BoxedSelf),
             ReceiverKind::Value(Access::Owned) if moves_the_target => Some(Taken::SelfByValue),
-            ReceiverKind::Value(_) | ReceiverKind::Pinned(_) | ReceiverKind::Boxed => {
-                self.taken(Access::Owned).map(Taken::ArgumentByValue)
-            }
+            ReceiverKind::Value(_)
+            | ReceiverKind::Pinned(_)
+            | ReceiverKind::Boxed
+            | ReceiverKind::Shared(_) => self.taken(Access::Owned).map(Taken::ArgumentByValue),
         };
         let moved_through = target.route_for(Access::Owned);
         if let Some(taken) =
@@ -244,6 +258,14 @@ impl MethodPlan {
         // A call under `self: Box<Self>` hands the payload's own box over.
         if matches!(self.receiver, ReceiverKind::Boxed) && !is_place && !target.holds_box() {
             return Some(Refusal::NoBoxToHandOver);
+        }
+        // A call under `self: Rc<Self>` or `self: Arc<Self>` hands over a
+        // clone of the payload's own pointer: the target has to hold that
+        // pointer behind `deref`, and to say that it may be cloned.
+        if let ReceiverKind::Shared(pointer) = self.receiver {
+            if !is_place && !target.hands_over_a_clone_of(pointer) {
+                return Some(Refusal::NoPointerToClone(pointer));
+            }
         }
         let rebuilds = conversion.rebuilds();
         if (rebuilds.whole && !target.is_rebuilt())
@@ -641,6 +663,7 @@ pub(crate) fn receiver_scrutinee(
         ReceiverKind::Pinned(Borrow::Shared) => {
             quote_spanned!(*site => ::core::pin::Pin::get_ref(#self_token))
         }
+        ReceiverKind::Shared(_) => quote_spanned!(*site => &*#self_token),
     }
 }
 
@@ -664,6 +687,9 @@ fn receiver_expression(
             let payload = payload_expression(target.route_for(access), access, binding, site);
             quote_spanned!(*site => ::core::pin::Pin::new(#payload))
         }
+        // The payload's own pointer, cloned: the subject's is shared and
+        // gives up nothing it holds.
+        ReceiverKind::Shared(_) => quote_spanned!(*site => ::core::clone::Clone::clone(#binding)),
     }
 }
 

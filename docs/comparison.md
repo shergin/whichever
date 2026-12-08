@@ -153,6 +153,7 @@ case is handled.
 | A struct forwarding to one field | yes | no | yes | yes | no | yes | no | yes |
 | An enum another crate defines | yes, restated with `remote`; a struct too | no | yes, restated | no | yes, restated | with `unsafe` | no | no |
 | `self: Pin<&mut Self>`, `self: Box<Self>` | yes | - | - | - | - | - | - | - |
+| `self: Arc<Self>`, `self: Rc<Self>` | through a pointer marked `clone`, one reference count a call | - | - | - | - | - | - | - |
 
 Probed on 2026-11-01, with the trait in one crate and the enum in
 another, on stable Rust, against the versions shown and `ambassador`

@@ -245,6 +245,12 @@ fn takes(cell: &Cell, limit: Limit) -> String {
             }
         }
         Limit::Receiver
+        | Limit::SharedSelfUnmarked
+        | Limit::SharedSelfOnOtherPointer
+        | Limit::SharedSelfPastPointer
+        | Limit::SharedSelfPlain
+        | Limit::CloneWithoutDeref
+        | Limit::CloneOnOtherPointer
         | Limit::UnitVariant
         | Limit::TwoFields
         | Limit::SelfArgumentWithoutMismatch
@@ -302,6 +308,20 @@ fn takes(cell: &Cell, limit: Limit) -> String {
     }
 }
 
+/// Returns the article a sentence puts before a type as written: "an"
+/// before a vowel, and before `Rc`, which is read out letter by letter, as
+/// "an `Rc<..>`" and "an `Arc<..>`" are spelled.
+fn article(spelled: &str) -> &'static str {
+    let vowel = spelled
+        .chars()
+        .next()
+        .is_some_and(|first| "AEIOUaeiou".contains(first));
+    match vowel || spelled.starts_with("Rc") {
+        true => "an",
+        false => "a",
+    }
+}
+
 /// Returns the route a target is reached by, as the variant's option
 /// spells it, every step: `.payload`, `.lend()`, `*.payload`, the one
 /// named for a mutable borrow where the method borrows `exclusive`ly;
@@ -354,11 +374,116 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
     // The way out that names one of those variants, as `any` names it.
     let mut arm: Option<Fragment> = None;
     let mut push = |name: Option<String>| names.extend(name.map(Fragment::one));
+    let pointer = cell.recv.shared_pointer().map(|pointer| pointer.name());
+    let noun = match cell.s0.descriptor().is_struct() {
+        true => "field",
+        false => "variant",
+    };
     match limit {
-        Limit::Receiver
-        | Limit::StructConversion
+        Limit::StructConversion
         | Limit::TypeDisagreement
-        | Limit::ArmsDisagree => {}
+        | Limit::ArmsDisagree
+        | Limit::CloneWithoutDeref => {}
+        // "Its sentence now names the method, the receiver and the way out"
+        // (a-shared-pointer-is-cloned-where-its-holder-says-so.md): a
+        // provided method is offered the trait's default in a partial impl
+        // block, as for a `Self` the payload's result cannot be wrapped back
+        // into, a required one the block itself
+        // (`unsupported_receiver_on_a_provided_method`,
+        // `unsupported_receiver_on_a_required_method`), and a method with a
+        // body of its own its mark dropped.
+        Limit::Receiver => {
+            let spelling = cell.recv.descriptor().spelling;
+            push(Some(format!(
+                "{method} takes `{spelling}`, a receiver that is not forwarded"
+            )));
+            let provided = cell.qual.descriptor().provided && !cell.decl.descriptor().restated;
+            let path = cell.path_descriptor();
+            let has_body = matches!(path.form, PathForm::First | PathForm::Arms);
+            if provided && path.site != PathSite::Inherent {
+                push(Some(format!(
+                    "leave it to the trait's default with `#[dispatch(default)] fn {}(..);` in a {}",
+                    method.trim_matches('`'),
+                    block_header(cell)
+                )));
+                push(Some(String::from("block, or write it there")));
+            } else if path.site != PathSite::Inherent && !has_body {
+                push(Some(String::from(
+                    "write the method in a `#[whichever::dispatch] impl` block",
+                )));
+            } else {
+                push(tail(cell, None));
+            }
+        }
+        // The method and its receiver, the variant or the struct and what it
+        // stores as written, and where the mark goes, on the variant by its
+        // name or on the field (`rc_self_receiver`,
+        // `arc_self_on_a_field_not_marked_clone`).
+        Limit::SharedSelfUnmarked => {
+            push(pointer.map(|name| format!("{method} takes `self: {name}<Self>`")));
+            push(
+                variant
+                    .clone()
+                    .zip(stored.clone())
+                    .map(|(variant, stored)| {
+                        format!("{variant} dereferences {} `{stored}`", article(&stored))
+                    }),
+            );
+            push(Some(match cell.s0.descriptor().is_struct() {
+                true => String::from("`#[dispatch(deref, clone)]` on the field"),
+                false => format!("`#[dispatch(deref, clone)]` on {}", variant.clone().unwrap_or_default()),
+            }));
+        }
+        // The pointer the receiver names, which the target is not reached
+        // through (`rc_self_over_an_arc_holder`).
+        Limit::SharedSelfOnOtherPointer => {
+            push(pointer.map(|name| format!("{method} takes `self: {name}<Self>`")));
+            push(
+                variant
+                    .clone()
+                    .zip(stored.clone())
+                    .zip(pointer)
+                    .map(|((variant, stored), name)| {
+                        let article = article(&stored);
+                        format!("{variant} dereferences {article} `{stored}`, which is no `{name}`")
+                    }),
+            );
+            push(pointer.map(|name| {
+                format!("hold `{name}<..>` in a `#[dispatch(deref, clone)]` {noun}")
+            }));
+        }
+        // The route as the option spells it, the variant, and the pointer
+        // it goes on past, as written.
+        Limit::SharedSelfPastPointer => {
+            push(pointer.map(|name| format!("{method} takes `self: {name}<Self>`")));
+            let route = target.and_then(|(_, target)| route(&target, false));
+            push(
+                route
+                    .zip(variant.clone())
+                    .zip(stored.clone())
+                    .map(|((route, variant), stored)| {
+                        format!("the route `{route}` of {variant} goes on past its `{stored}`")
+                    }),
+            );
+        }
+        // The pointer as written, whose type ends in neither name.
+        Limit::CloneOnOtherPointer => {
+            push(stored.clone().map(|stored| format!("`{stored}` ends in neither")));
+        }
+        // The payload held plain, and the pointer to hold it in
+        // (`arc_self_on_a_plain_field`, `arc_self_on_each_holder`).
+        Limit::SharedSelfPlain => {
+            push(pointer.map(|name| format!("{method} takes `self: {name}<Self>`")));
+            push(
+                variant
+                    .clone()
+                    .zip(stored.clone())
+                    .map(|(variant, stored)| format!("{variant} holds a plain `{stored}`")),
+            );
+            push(stored.clone().zip(pointer).map(|(stored, name)| {
+                format!("hold `{name}<{stored}>` in a `#[dispatch(deref, clone)]` {noun}")
+            }));
+        }
         Limit::UnitVariant | Limit::TwoFields => {
             push(variant.clone());
             push(slot.map(|slot| format!("`{}(Payload)`", slot.name())));

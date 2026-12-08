@@ -43,14 +43,19 @@ const TARGETS: &[&str] = &[
     "marked-named",
     "marked-deref",
     "marked-last",
+    "deref-rc-clone",
+    "deref-arc-clone",
 ];
 
 /// The target kinds `arguments` and `qualifiers` cross: the payload, a
 /// pointer that owns, one that lends, and a field.
 const SOME_TARGETS: &[&str] = &["plain", "deref-box", "deref-ref", "via-field"];
 
-/// The receivers that forward; the three a sentence rejects meet the
-/// other axes in `shapes`, `pairs`, `boxed` and the arrays.
+/// The receivers that forward to every target kind; `self: Rc<Self>` and
+/// `self: Arc<Self>`, which forward only to a pointer marked `clone`, meet
+/// the other axes in `shared-receivers` and the zones after it, and with
+/// `self: Pin<Box<Self>>`, which a sentence rejects, in `shapes`, `pairs`,
+/// `boxed` and the arrays.
 const FORWARDED: &[&str] = &["ref", "mut", "value", "box", "pin-ref", "pin-mut"];
 
 /// The routes of several steps: a dereference then a field, behind a
@@ -115,6 +120,52 @@ pub const ZONES: &[Zone] = &[
             ("qual", &["plain", "generic", "turbofish"]),
         ],
         fixed: &[],
+    },
+    Zone {
+        name: "shared-receivers",
+        summary: "`self: Rc<Self>` and `self: Arc<Self>` over a variant and a struct's field that hold an `Rc` or an `Arc` behind `deref`, marked `clone` or not, and a route that goes on past an `Rc`, under every return type and qualifier",
+        vary: &[
+            ("s0", &["deref-rc-clone", "deref-arc-clone", "struct-deref-arc-clone", "struct-deref-arc", "deref-rc-field"]),
+            ("recv", &["rc", "arc"]),
+            ("ret", &[]),
+            ("qual", &[]),
+        ],
+        fixed: &[("s1", "none")],
+    },
+    Zone {
+        name: "shared-receiver-arguments",
+        summary: "every `Self` argument beside `self: Rc<Self>` and `self: Arc<Self>`, over pointers marked `clone` and a plain second variant, under the returns that rewrap, await or answer nothing",
+        vary: &[
+            ("arg", &[]),
+            ("s0", &["deref-rc-clone", "struct-deref-arc-clone"]),
+            ("s1", &["none", "deref-rc-clone", "plain"]),
+            ("recv", &["rc", "arc"]),
+            ("ret", &["u64", "unit", "self", "option-self", "future", "boxed-future"]),
+        ],
+        fixed: &[],
+    },
+    Zone {
+        name: "shared-receiver-paths",
+        summary: "`self: Rc<Self>` over a pointer marked `clone` and a plain payload, and `self: Pin<Box<Self>>`, which is not forwarded, through every path, over required and provided methods and the second variants a block's mark names or leaves",
+        vary: &[
+            ("path", &[]),
+            ("recv", &["rc", "pin-box"]),
+            ("qual", &["plain", "provided"]),
+            ("s0", &["plain", "deref-rc-clone"]),
+            ("s1", &["none", "deref-rc-clone", "unit"]),
+        ],
+        fixed: &[],
+    },
+    Zone {
+        name: "shared-receiver-cfg",
+        summary: "`self: Rc<Self>` and `self: Arc<Self>` beside variants under `#[cfg]`, an enum whose every variant is matched by place included, through the enum's attribute and the blocks, arms of the method's own among them",
+        vary: &[
+            ("cfg", &[]),
+            ("s1", &["plain", "none", "unit", "deref-rc-clone", "deref-arc-clone"]),
+            ("recv", &["rc", "arc"]),
+            ("path", &["attribute", "block", "block-star", "block-some", "block-arms"]),
+        ],
+        fixed: &[("s0", "deref-rc-clone")],
     },
     Zone {
         name: "qualifiers",
@@ -312,10 +363,20 @@ pub const ZONES: &[Zone] = &[
     },
     Zone {
         name: "field-options",
-        summary: "an option a variant's marked field does not take, a trait's name or a conversion option, and a mark under `cfg_attr` on a variant's field and a struct's, beside every second variant",
+        summary: "an option a variant's marked field does not take, a trait's name or a conversion option, `clone` without `deref` and on a `Box`, and a mark under `cfg_attr` on a variant's field and a struct's, beside every second variant",
         vary: &[
-            ("s0", &["marked-trait", "marked-from", "marked-cfg-attr", "struct-marked-cfg-attr"]),
+            ("s0", &["marked-trait", "marked-from", "marked-clone", "marked-box-clone", "marked-cfg-attr", "struct-marked-cfg-attr"]),
             ("s1", &[]),
+        ],
+        fixed: &[],
+    },
+    Zone {
+        name: "misplaced-clones",
+        summary: "`clone` without `deref`, read as if `deref` were there, and `clone` on a `Box`, read as if it were not there, each its sentence beside the impl, under every receiver beside a plain variant and pointers marked `clone`",
+        vary: &[
+            ("s0", &["marked-clone", "marked-box-clone"]),
+            ("s1", &["none", "plain", "deref-rc-clone", "deref-arc-clone"]),
+            ("recv", &[]),
         ],
         fixed: &[],
     },
@@ -355,12 +416,12 @@ pub const ZONES: &[Zone] = &[
     },
     Zone {
         name: "forward-lists",
-        summary: "a partial block that lists the methods it forwards as they are, `forward(..)`: a list that accounts for every method, one that leaves `m` out or names nothing, an entry given twice, a typo of `m`, an entry for `m` beside `m` written or marked, `m` written and unlisted, and written under a `#[cfg]` that does not hold, unlisted and listed; and the list on the subject's own attribute; over required and provided methods under no `#[cfg]`, one that holds and one that does not, a receiver that cannot be forwarded, the restatement that lists the control method alone, a few subjects and their variants, in the trait's module and in another crate",
+        summary: "a partial block that lists the methods it forwards as they are, `forward(..)`: a list that accounts for every method, one that leaves `m` out or names nothing, an entry given twice, a typo of `m`, an entry for `m` beside `m` written or marked, `m` written and unlisted, and written under a `#[cfg]` that does not hold, unlisted and listed; and the list on the subject's own attribute; over required and provided methods under no `#[cfg]`, one that holds and one that does not, a receiver that is not forwarded, the restatement that lists the control method alone, a few subjects and their variants, in the trait's module and in another crate",
         vary: &[
             ("path", &["block-forward", "block-forward-missing", "block-forward-empty", "block-forward-twice", "block-forward-typo", "block-forward-written", "block-forward-star", "block-forward-written-unlisted", "block-forward-written-off", "block-forward-written-off-listed", "attribute-forward"]),
             ("item", &["none", "cfg-on", "cfg-off"]),
             ("qual", &["plain", "provided"]),
-            ("recv", &["ref", "rc"]),
+            ("recv", &["ref", "pin-box"]),
             ("decl", &["dispatchable", "remote-base"]),
             ("s0", &["plain", "struct"]),
             ("s1", &["none", "plain", "unit"]),

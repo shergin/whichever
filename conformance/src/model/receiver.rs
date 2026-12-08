@@ -2,6 +2,7 @@
 //! and how a target is handed to the payload's method.
 
 use super::axes::Receiver;
+use super::target::SharedPointer;
 
 /// How a `match` binds the variant's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,11 @@ pub enum Handover {
     Pin,
     /// `Pin::new(&mut place)`.
     PinMutably,
+    /// A clone of the pointer the place is the target of, `Clone::clone`
+    /// handed the binding: "the arm hands the payload's own pointer over,
+    /// cloned: `<Service as Trait>::spawn(Clone::clone(inner))`"
+    /// (a-shared-pointer-is-cloned-where-its-holder-says-so.md).
+    ClonePointer,
 }
 
 /// What a receiver can lend to a reference in the return type.
@@ -60,8 +66,8 @@ pub struct ReceiverDescriptor {
     /// borrowing receiver's by, `'life0`; `None` for one that borrows
     /// nothing.
     pub lifetime: Option<&'static str>,
-    /// How the forwarding unwraps the enum; `None` for a receiver the
-    /// docs reject.
+    /// How the forwarding unwraps the enum; `None` for a receiver that is
+    /// not forwarded.
     pub unwrap: Option<Unwrap>,
     /// How a target is handed over.
     pub handover: Handover,
@@ -77,9 +83,31 @@ pub struct ReceiverDescriptor {
     pub call: &'static str,
     /// Whether the call consumes the value.
     pub consumes: bool,
+    /// How a payload's method counts the owners of the pointer it is
+    /// handed, which its answer shows: "the callee counts two owners, its
+    /// own and the holder's" (a-shared-pointer-is-cloned-where-its-holder-
+    /// says-so.md, Evidence); `None` for a receiver that shares nothing.
+    pub owners: Option<&'static str>,
 }
 
 impl Receiver {
+    /// Returns the pointer the receiver shares the subject in, `self:
+    /// Rc<Self>` or `self: Arc<Self>`, whose forwarding hands a clone of the
+    /// target's own over.
+    pub fn shared_pointer(self) -> Option<SharedPointer> {
+        match self {
+            Receiver::Rc => Some(SharedPointer::Rc),
+            Receiver::Arc => Some(SharedPointer::Arc),
+            Receiver::Shared
+            | Receiver::Exclusive
+            | Receiver::Owned
+            | Receiver::Boxed
+            | Receiver::PinShared
+            | Receiver::PinExclusive
+            | Receiver::PinBoxed => None,
+        }
+    }
+
     /// Returns the receiver's description.
     pub fn descriptor(self) -> ReceiverDescriptor {
         let shared = Unwrap {
@@ -97,6 +125,7 @@ impl Receiver {
                 mutates: false,
                 call: "&{}",
                 consumes: false,
+                owners: None,
             },
             Receiver::Exclusive => ReceiverDescriptor {
                 spelling: "&mut self",
@@ -111,6 +140,7 @@ impl Receiver {
                 mutates: true,
                 call: "&mut {}",
                 consumes: false,
+                owners: None,
             },
             Receiver::Owned => ReceiverDescriptor {
                 spelling: "self",
@@ -125,6 +155,7 @@ impl Receiver {
                 mutates: false,
                 call: "{}",
                 consumes: true,
+                owners: None,
             },
             Receiver::Boxed => ReceiverDescriptor {
                 spelling: "self: Box<Self>",
@@ -139,6 +170,7 @@ impl Receiver {
                 mutates: false,
                 call: "Box::new({})",
                 consumes: true,
+                owners: None,
             },
             Receiver::PinShared => ReceiverDescriptor {
                 spelling: "self: Pin<&Self>",
@@ -153,6 +185,7 @@ impl Receiver {
                 mutates: false,
                 call: "Pin::new(&{})",
                 consumes: false,
+                owners: None,
             },
             Receiver::PinExclusive => ReceiverDescriptor {
                 spelling: "self: Pin<&mut Self>",
@@ -167,28 +200,41 @@ impl Receiver {
                 mutates: true,
                 call: "Pin::new(&mut {})",
                 consumes: false,
+                owners: None,
             },
+            // The subject is matched through its pointer, which lends it
+            // shared; the call the law makes holds the pointer twice, as the
+            // subject's arm does, its variant's own and the clone, so the
+            // count a payload sees is the same.
             Receiver::Rc => ReceiverDescriptor {
                 spelling: "self: Rc<Self>",
                 lifetime: None,
-                unwrap: None,
-                handover: Handover::Move,
+                unwrap: Some(Unwrap {
+                    scrutinee: "&*self",
+                    binding: Binding::Shared,
+                }),
+                handover: Handover::ClonePointer,
                 lends: Lends::Nothing,
                 this: "self",
                 mutates: false,
-                call: "Rc::new({})",
+                call: "Rc::clone(&Rc::new({}))",
                 consumes: true,
+                owners: Some("Rc::strong_count(&self)"),
             },
             Receiver::Arc => ReceiverDescriptor {
                 spelling: "self: Arc<Self>",
                 lifetime: None,
-                unwrap: None,
-                handover: Handover::Move,
+                unwrap: Some(Unwrap {
+                    scrutinee: "&*self",
+                    binding: Binding::Shared,
+                }),
+                handover: Handover::ClonePointer,
                 lends: Lends::Nothing,
                 this: "self",
                 mutates: false,
-                call: "Arc::new({})",
+                call: "Arc::clone(&Arc::new({}))",
                 consumes: true,
+                owners: Some("Arc::strong_count(&self)"),
             },
             Receiver::PinBoxed => ReceiverDescriptor {
                 spelling: "self: Pin<Box<Self>>",
@@ -200,6 +246,7 @@ impl Receiver {
                 mutates: false,
                 call: "Box::pin({})",
                 consumes: true,
+                owners: None,
             },
         }
     }

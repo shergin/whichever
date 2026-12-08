@@ -99,6 +99,7 @@ pub mod glossary {}
 /// [restatements-marks]: crate#restate-any-other-trait
 /// [restatements-provided-methods]: crate#restate-any-other-trait
 /// [routes]: crate#reaching-the-target-pointers-fields-and-methods
+/// [routes-clone]: crate#hand-the-pointer-on-clone
 /// [structs]: crate#forwarding-from-a-struct-field
 /// [structs-cannot-be-asked]: crate#forwarding-from-a-struct-field
 /// [structs-own-header]: crate#forwarding-from-a-struct-field

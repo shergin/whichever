@@ -676,7 +676,8 @@
 //! - **On one field of a variant with several**, as the marker:
 //!   `Node { id: u32, #[dispatch] data: Data }`. The arm's pattern skips the
 //!   other fields with `_` or `..`. The marked field takes `deref`,
-//!   `via = route` or `via_mut = route`, and nothing else.
+//!   `via = route` or `via_mut = route`, and `clone` beside `deref`, and
+//!   nothing else.
 //! - **On the enum's attribute, for one trait**, when the route through one
 //!   variant differs from trait to trait: `via(Variant = route)` after the
 //!   trait path, as in the example below. For that trait, it wins over both
@@ -756,6 +757,109 @@
 //!   payload, or with its payload in a named field.
 //! - **No agreement check** for a target without a nameable type, such as
 //!   one reached through a field or a method.
+//!
+//! ### Hand the pointer on: `clone`
+//!
+//! Some trait methods take `self: Arc<Self>`, so that they can keep the
+//! value alive, say in a task they start. To forward such a method, a
+//! wrapper has to give its payload an `Arc` of its own. A wrapper that
+//! holds an `Arc` has one, and giving it away means cloning it. Write
+//! `clone` beside `deref` to say that it may:
+//!
+//! ```
+//! use std::sync::Arc;
+//!
+//! #[whichever::dispatchable]
+//! pub trait Worker {
+//!     fn name(&self) -> String;
+//!     fn spawn(self: Arc<Self>) -> usize;
+//! }
+//!
+//! pub struct Service;
+//!
+//! impl Worker for Service {
+//!     fn name(&self) -> String {
+//!         String::from("service")
+//!     }
+//!     // Counts the owners of the `Arc` it is handed.
+//!     fn spawn(self: Arc<Self>) -> usize {
+//!         Arc::strong_count(&self)
+//!     }
+//! }
+//!
+//! #[whichever::dispatch(Worker)]
+//! pub struct Wrapper {
+//!     #[dispatch(deref, clone)]
+//!     inner: Arc<Service>,
+//! }
+//!
+//! fn main() {
+//!     let wrapper = Arc::new(Wrapper { inner: Arc::new(Service) });
+//!     assert_eq!(wrapper.name(), "service");
+//!     // The clone, and the wrapper's own pointer.
+//!     assert_eq!(wrapper.spawn(), 2);
+//! }
+//! ```
+//!
+//! `name` is forwarded as with `deref` alone. `spawn` matches the wrapper
+//! through its `Arc`, `match &*self`, and hands the payload a clone of the
+//! field's own pointer,
+//! `<<Arc<Service> as Deref>::Target as Worker>::spawn(Clone::clone(inner))`.
+//! That is what you would write by hand, `Arc::clone(&self.inner).spawn()`.
+//! The same goes for `self: Rc<Self>` over an `Rc`, and for a variant as
+//! for a struct's field.
+//!
+//! **Why you have to ask for it.** The clone costs one reference count a
+//! call, and the signature does not ask for it: nothing in
+//! `self: Arc<Self>` says that the wrapper's pointer is copied. So the
+//! attribute clones only where the variant or the field that holds the
+//! pointer says so. Nothing else about that variant or field changes:
+//! every other method is forwarded exactly as with `deref` alone.
+//!
+//! **What the forwarded method sees.** Until the call returns, its pointer
+//! has one more owner than it would without the wrapper: the clone, and
+//! the wrapper's own pointer. Your value's own `Arc<Wrapper>` is let go
+//! after the call, since letting it go first could drop the wrapper, and
+//! run its `Drop`, before the call it forwards. So `Arc::try_unwrap(self)`
+//! or `Arc::get_mut` in the forwarded method does not succeed through the
+//! wrapper.
+//!
+//! For an `async` method, the call lasts until its future completes. A
+//! method that returns a boxed future, as `#[async_trait]` writes an
+//! `async fn`, is forwarded inside a future of its own,
+//! `Box::pin(async move { match &*self { .. } })`, with the forwarded call
+//! awaited in it. Your value's pointer moves into that future, the clone
+//! is made when it is polled, and the wrapper and all it holds are dropped
+//! after the forwarded call completes, not before the first poll, as in a
+//! hand-written `async fn` under `#[async_trait]`. Handing the payload's
+//! future back as it is would drop the wrapper before any of the forwarded
+//! work ran.
+//!
+//! The fine print:
+//!
+//! - **`clone` goes with `deref`, in the same `#[dispatch(..)]`**, since
+//!   the pointer it clones is the one `deref` reaches the target through.
+//!   Alone, it is an error. It goes where `deref` goes: on a variant, on a
+//!   variant's marked field, or on a struct's field.
+//! - **The pointer's kind is read from the name its type ends in**, `Rc`
+//!   or `Arc`, as a `Box` is, since a macro sees the type as it is spelled
+//!   and cannot resolve a name. The receiver's kind and the holder's have
+//!   to match. `clone` on a type that ends in neither, such as `Box<Base>`,
+//!   is an error on `clone`. So a type alias of `Arc`,
+//!   `type Shared<T> = Arc<T>;`, gets that error: spell the field
+//!   `Arc<..>`, or `std::sync::Arc<..>`. Another crate's type that happens
+//!   to be named `Arc` passes the check, and is then rustc's type error.
+//! - **It works wherever the method is forwarded:** for a trait dispatched
+//!   from the enum's or the struct's own attribute, in a partial impl
+//!   block, where the method may be listed in `forward(..)`, and for an
+//!   inherent method marked `#[dispatch(*)]`.
+//! - **What stays impossible**, each a one-sentence error on the payload:
+//!   a plain payload, since a new pointer would allocate on every call; a
+//!   `Box` or another pointer, which is no `Rc` or `Arc` to clone; the
+//!   pointer held without `deref`; and a route that goes on past the
+//!   pointer, such as `via = *.inner`, where the pointer to hand over is
+//!   not the target's. On an enum, each variant the method cannot reach
+//!   gets an error of its own.
 //!
 //! ### An open set: `Box<dyn Trait>`
 //!
@@ -1431,8 +1535,10 @@
 //! or leave a provided method to the trait's default with
 //! `#[dispatch(default)]`". For several, it begins "`audit` and `rotate`
 //! are methods of `Store`" and says "list each". The impl is still
-//! written, forwarding what the block does not hold, so each error is the
-//! only one.
+//! written: a provided method the block leaves out stays at the trait's
+//! default, since under the list nothing is forwarded that nobody named,
+//! and a required one is forwarded, so that the impl is whole. So each
+//! error is the only one.
 //!
 //! **An entry** is an error on its own name when the trait has no such
 //! method ("`Store` has no method `adit`, so `forward(..)` has nothing to
@@ -1443,11 +1549,15 @@
 //! `#[cfg]`, so that the entry has no build to forward it in ("`get` is
 //! written in this block without a `#[cfg]`, so it is the block's in every
 //! build and `forward(..)` has none to forward it in; drop it from the
-//! list", or "is marked in this block without a `#[cfg]`"). A listed method that cannot be forwarded, such
-//! as one that takes `self: Arc<Self>`, gets its usual error on its name
-//! in the list. That helps most when the trait is in another crate:
-//! unlisted, the error lands on the block's header and does not say which
-//! method it means.
+//! list", or "is marked in this block without a `#[cfg]`"). A listed
+//! method that cannot be forwarded, such as one that takes
+//! `self: Pin<Box<Self>>`, gets its usual error on its name in the list:
+//! "`pinned` takes `self: Pin<Box<Self>>`, a receiver that is not
+//! forwarded; ..". That helps most when the trait is in another crate:
+//! unlisted, the error lands on the block's header, and only the method's
+//! name in the sentence says which method it means. A method that takes
+//! `self: Arc<Self>` may be listed when the field is marked
+//! `#[dispatch(deref, clone)]`.
 //!
 //! The fine print:
 //!
@@ -1729,7 +1839,12 @@
 //! What is different from an enum:
 //!
 //! - **`#[dispatch(deref)]` on the field** reaches through a `Box` or
-//!   another pointer.
+//!   another pointer. On a field that holds an `Arc`,
+//!   `#[dispatch(deref, clone)]` forwards the methods that take
+//!   `self: Arc<Self>` too, each handed a clone of the field's `Arc`, so you
+//!   need not write them by hand, and a partial impl block may list them in
+//!   `forward(..)`. The same goes for an `Rc`. See
+//!   [hand the pointer on](#hand-the-pointer-on-clone).
 //! - **A method returning `Self`** is rebuilt only around a struct with no
 //!   other field. Otherwise it goes in a partial impl block, which works on
 //!   a struct as on an enum.
@@ -1776,6 +1891,7 @@
 //! | [`from = false`](#conversions) | on a variant | Leaves the variant out of `From` and `TryFrom`. |
 //! | [`try_from = true`](#conversions) | on a variant | Adds `TryFrom` for this variant's payload alone. |
 //! | [`deref`](#reaching-the-target-pointers-fields-and-methods) | on a variant, or on the marked field | Calls the trait on what the payload dereferences to. |
+//! | [`clone`](#hand-the-pointer-on-clone) | beside `deref`, on a variant or a field that holds an `Rc` or an `Arc` | Forwards a method that takes `self: Rc<Self>` or `self: Arc<Self>` by handing the payload a clone of that pointer, one reference count a call. |
 //! | [`via = route`](#reaching-the-target-pointers-fields-and-methods) | on a variant, or on the marked field | Calls the trait on a field of the payload, or on what a method returns. |
 //! | [`via_mut = route`](#reaching-the-target-pointers-fields-and-methods) | on a variant, or on the marked field | The route the methods that borrow the target mutably take instead. |
 //! | [`#[dispatch]`](#where-you-write-a-route) | on one field of a variant | Picks the field to forward to, in a variant with several fields or a named one. |
@@ -1783,8 +1899,8 @@
 //! | [`#[dispatch(remote = path)]`](#enums-from-other-crates) | on an enum or a struct, as an attribute of its own | Restates an enum or a struct another crate defines. |
 //! | [`forward(method, ..)`](#account-for-every-method-with-forward) | on a partial impl block's attribute | The methods the block forwards as they are; the block must then account for every method of the trait. An error on the enum's or the struct's own attribute. |
 //!
-//! Four options go on a variant: `from = false`, `try_from = true`, `deref`
-//! and `via = route`.
+//! Six options go on a variant: `from = false`, `try_from = true`, `deref`,
+//! `clone`, `via = route` and `via_mut = route`.
 //!
 //! The marks of an [inherent block](#inherent-methods) (`*`, variant names,
 //! `with`, `call`, `field`, `value`, `via`) and of a
@@ -1801,6 +1917,7 @@
 //! | method with a default body | The default is ignored: the method is forwarded like any other. |
 //! | generic method | Forwarded with its type and const parameters spelled out when no argument fixes them. |
 //! | `self: Box<Self>` | Works for `deref` variants that hold a `Box`. |
+//! | `self: Rc<Self>`, `self: Arc<Self>` | Works for `deref` variants that hold the same pointer and say `clone`, each handed a clone of it. |
 //! | `self: Pin<&Self>`, `self: Pin<&mut Self>` | Unpinned, matched and pinned again. Every payload must be `Unpin`. |
 //! | `async fn` | Each arm is awaited. |
 //! | `unsafe fn` | Each call is wrapped in `unsafe { }`. |
@@ -1824,6 +1941,12 @@
 //! - **Boxed receivers.** For `self: Box<Self>`, the enum is moved out of
 //!   its box, and the method is called with the variant's own
 //!   `Box<Payload>`. A plain variant is an error.
+//! - **Shared receivers.** For `self: Rc<Self>` or `self: Arc<Self>`, the
+//!   enum is matched through its pointer, `match &*self`, and the method is
+//!   called with a clone of the variant's own pointer,
+//!   `Clone::clone(inner)`, one reference count a call. Nothing is cloned
+//!   unless the variant says `clone`; see
+//!   [hand the pointer on](#hand-the-pointer-on-clone).
 //! - **Futures.** For `-> impl Future<Output = T>`, the whole `match` goes
 //!   into one `async move` block, and every arm is awaited inside it.
 //!   `Send` and any other bound on the future are checked against that
@@ -1945,18 +2068,34 @@
 //!   an error of its own, naming it.
 //! - **A payload type used by two variants gets no `From` impl.** A `From`
 //!   could not know which variant to build. Build the variant by name.
-//! - **The marked field of a variant takes `deref` and `via = route`
-//!   only.** `from` and `try_from` go on the variant. A trait listed on the
+//! - **The marked field of a variant takes `deref`, `clone`,
+//!   `via = route` and `via_mut = route` only.** `from` and `try_from` go on the variant. A trait listed on the
 //!   field is an error, since the variant is the target of every trait its
 //!   enum dispatches.
 //!
 //! ### Receivers
 //!
 //! - **A receiver is `self`, `&self`, `&mut self`, `self: Box<Self>` on
-//!   `deref` variants holding a `Box`, or `self: Pin<&Self>` or
-//!   `self: Pin<&mut Self>` when every payload is `Unpin`.** `Rc<Self>`,
-//!   `Arc<Self>` and `Pin<Box<Self>>` would need a refcount or an
-//!   allocation, so they are not supported.
+//!   `deref` variants holding a `Box`, `self: Pin<&Self>` or
+//!   `self: Pin<&mut Self>` when every payload is `Unpin`, or
+//!   `self: Rc<Self>` or `self: Arc<Self>` on `deref` variants holding that
+//!   pointer and marked `clone`.** The clone is a reference count a call,
+//!   so it is never done unasked; see
+//!   [hand the pointer on](#hand-the-pointer-on-clone). A plain payload, a
+//!   `Box` or another pointer, or the pointer without `deref` and `clone`,
+//!   gets an error on the payload that says which to add, and so does a
+//!   route that goes on past the pointer. `clone` on a type not spelled
+//!   `Rc<..>` or `Arc<..>`, a type alias of `Arc` included, is an error on
+//!   `clone`. Through the wrapper, the forwarded method sees one more owner
+//!   of its pointer, so `Arc::try_unwrap(self)` in it does not succeed; an
+//!   `async` method returning a boxed future keeps your value's pointer
+//!   until the forwarded call completes.
+//! - **Any other receiver with a type is not forwarded**, such as
+//!   `self: Pin<Box<Self>>`, which would need the payload boxed again, or
+//!   `self: &Arc<Self>`. The error names the method, its receiver and the
+//!   way out, since the receiver may be written in another crate: leave a
+//!   provided method to the trait's default with `#[dispatch(default)]` in
+//!   a partial impl block, or write the method there.
 //! - **On an enum, a method without a receiver needs a default body or an
 //!   implementation of your own.** It has no value to match on. A struct
 //!   forwards it to its field's type, except where the method takes a

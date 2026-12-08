@@ -16,7 +16,7 @@ use crate::options::{
     TargetOptions, TryFromForms,
 };
 use crate::route::Route;
-use crate::shape::{bare_ident, is_self, pointee, Access, Pointer};
+use crate::shape::{bare_ident, is_self, pointee, Access, Pointer, SharedPointer};
 use crate::site::Site;
 use crate::spelling;
 use crate::words::Words;
@@ -248,6 +248,40 @@ struct Marks {
 }
 
 impl<'a> Entries<'a> {
+    /// Returns the sentence of every `clone` that is not written as it has
+    /// to be, on the word: one beside no `deref`, since the pointer it
+    /// speaks of is the one `deref` reaches the target through, and one on
+    /// a payload that is no `Rc` and no `Arc` by the name its type ends in,
+    /// which is how the pointer's kind is read. Neither rejects the
+    /// subject, see `CloneMark`, so the sentence stands alone; it is told
+    /// once, where the subject is.
+    pub(crate) fn misplaced_clones(&self) -> Vec<Error> {
+        self.entries
+            .iter()
+            .filter_map(|entry| match &entry.holds {
+                Holds::Payload {
+                    ty,
+                    clone: Some(mark),
+                    ..
+                } => Some((ty, mark)),
+                _ => None,
+            })
+            .filter(|(ty, mark)| mark.is_misplaced(ty))
+            .map(|(ty, CloneMark { key, beside_deref })| {
+                if !beside_deref {
+                    return Error::new(
+                        key.span(),
+                        "`clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`",
+                    );
+                }
+                Error::new(
+                    key.span(),
+                    format!("`clone` hands a method that takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it is written on, which is read by the name its type ends in, and `{}` ends in neither; drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`", spelling::spelled(ty)),
+                )
+            })
+            .collect()
+    }
+
     /// Returns the entries of a struct whose fields choose no one field
     /// for a trait: none, for an impl that is written around no field.
     pub(crate) fn none(subject: &'a Subject) -> Self {
@@ -605,11 +639,48 @@ pub(crate) enum Holds {
         /// How an arm that borrows that value mutably reaches it, where
         /// the variant or field names another route for it, `via_mut`.
         mutable: Option<Route>,
+        /// Where the variant or field says `clone`: the pointer `deref`
+        /// reaches the target through may be cloned for a method that
+        /// takes the subject in such a pointer.
+        clone: Option<CloneMark>,
     },
     /// Another shape, which no method can forward to. Inherent methods
     /// leave it to their fallback body; a dispatched trait reports it,
     /// under its own `cfg`.
     Other(Unforwardable),
+}
+
+/// `clone` on a variant or a field, as it was written.
+pub(crate) struct CloneMark {
+    /// The word, which a sentence about it is written on.
+    key: Ident,
+    /// Whether it was written beside `deref`, the route whose pointer it
+    /// speaks of. Beside no route at all it is read as if `deref` were
+    /// there, which is what its sentence says to write, so that the target
+    /// is the one that was meant and the sentence stands alone; beside
+    /// another route it is read as if it were not there.
+    beside_deref: bool,
+}
+
+impl CloneMark {
+    /// Reads `clone`, when it is written, beside `route`, the route as the
+    /// variant or field gives it, and returns it with the route to follow.
+    fn beside(key: Option<Ident>, route: Option<Route>) -> (Option<Self>, Route) {
+        let beside_deref = route.as_ref().is_some_and(Route::is_deref);
+        let followed = match (&key, route) {
+            (Some(_), None) => Route::deref(),
+            (_, route) => route.unwrap_or_default(),
+        };
+        let mark = key.map(|key| CloneMark { key, beside_deref });
+        (mark, followed)
+    }
+
+    /// Returns whether the word is one `Entries::misplaced_clones` tells
+    /// about, on `payload`: written beside no `deref`, or on a payload
+    /// that is no shared pointer by its name.
+    fn is_misplaced(&self, payload: &Type) -> bool {
+        !self.beside_deref || SharedPointer::of(payload).is_none()
+    }
 }
 
 /// Why no method can forward to a variant that is not `Name(Payload)`.
@@ -633,12 +704,15 @@ impl Entry {
                 ty,
                 route,
                 mutable,
+                clone,
             } => Some(Target {
                 entry: self,
                 place,
                 payload: ty,
                 route,
                 mutable: mutable.as_ref(),
+                clones: clone.is_some(),
+                clone_told: clone.as_ref().is_some_and(|mark| mark.is_misplaced(ty)),
             }),
             Holds::Other(_) => None,
         }
@@ -761,6 +835,12 @@ pub(crate) struct Target<'a> {
     /// variant's or the trait's `via_mut`, or the method's own route, which
     /// is that method's whatever it borrows.
     pub(crate) mutable: Option<&'a Route>,
+    /// Whether the variant or field says `clone`.
+    pub(crate) clones: bool,
+    /// Whether that `clone` is written where it cannot apply, which is
+    /// told once where the subject is: a method it would have served says
+    /// nothing more about it.
+    pub(crate) clone_told: bool,
 }
 
 impl<'a> Target<'a> {
@@ -916,6 +996,16 @@ impl<'a> Target<'a> {
         }
     }
 
+    /// Returns how a sentence points at the item a mark goes on: the
+    /// variant by its name, and a struct's field as the field, which is
+    /// what the sentence's span is on.
+    pub(crate) fn the_holder(&self) -> String {
+        match self.place.holder {
+            Holder::Variant(_) => format!("`{}`", self.entry.ident),
+            Holder::Struct => String::from("the field"),
+        }
+    }
+
     /// Returns what a sentence calls the item that holds the payload.
     pub(crate) fn noun(&self) -> &'static str {
         match self.place.holder {
@@ -990,6 +1080,14 @@ impl<'a> Target<'a> {
         self.route.is_deref() && Pointer::of(self.payload) == Pointer::Box
     }
 
+    /// Returns whether the payload is the shared pointer `pointer`,
+    /// dereferenced to the implementor, and its variant or field says it
+    /// may be cloned: what a `self: Rc<Self>` or `self: Arc<Self>`
+    /// receiver needs, and is handed a clone of.
+    pub(crate) fn hands_over_a_clone_of(&self, pointer: SharedPointer) -> bool {
+        self.clones && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)
+    }
+
     /// Returns whether the trait is called on a trait object: a `deref`
     /// payload that is a reference to one, `&dyn Trait`, or a pointer with
     /// one as its one type argument, `Box<dyn Trait>` or `Rc<dyn Trait>`.
@@ -1033,6 +1131,7 @@ fn variant_entry(variant: &Variant) -> Result<Entry> {
     let TargetOptions {
         route,
         mutable,
+        clone,
         from,
         try_from,
         traits: _,
@@ -1113,8 +1212,9 @@ fn variant_entry(variant: &Variant) -> Result<Entry> {
                 format!("`{ident}` and its field both give a route; give one"),
             ))
         }
-        (route, field_route) => route.or(field_route).unwrap_or_default(),
+        (route, field_route) => route.or(field_route),
     };
+    let (clone, route) = CloneMark::beside(clone.or(field_options.clone), route);
     let mutable = match (mutable, field_options.mutable) {
         (Some(_), Some(_)) => {
             return Err(Error::new_spanned(
@@ -1137,6 +1237,7 @@ fn variant_entry(variant: &Variant) -> Result<Entry> {
             ty: field.ty.clone(),
             route,
             mutable,
+            clone,
         },
     })
 }
@@ -1180,6 +1281,7 @@ fn field_entry(member: Member, field: &Field, options: &TargetOptions, count: us
         Member::Named(name) if count == 1 => PayloadField::OnlyNamed(name),
         member => PayloadField::beside(member, count),
     };
+    let (clone, route) = CloneMark::beside(options.clone.clone(), options.route.clone());
     Entry {
         ident,
         cfgs: vec![],
@@ -1191,8 +1293,9 @@ fn field_entry(member: Member, field: &Field, options: &TargetOptions, count: us
                 open: false,
             },
             ty: field.ty.clone(),
-            route: options.route.clone().unwrap_or_default(),
+            route,
             mutable: options.mutable.clone(),
+            clone,
         },
     }
 }
@@ -2423,6 +2526,273 @@ mod tests {
         assert_eq!(
             said(target(&beside, "inner")),
             (false, false, false, None, owned("Wrapped"), "field")
+        );
+    }
+
+    /// The sentences of the misplaced `clone`s of `subject`, which reads.
+    fn misplaced(subject: &Subject) -> Vec<String> {
+        subject
+            .read()
+            .expect("a misplaced `clone` rejects nothing")
+            .misplaced_clones()
+            .iter()
+            .map(Error::to_string)
+            .collect()
+    }
+
+    const BESIDE_NO_DEREF: &str = "`clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`";
+
+    /// The sentence of a `clone` on a payload spelled `spelled`.
+    fn on_no_shared_pointer(spelled: &str) -> String {
+        format!("`clone` hands a method that takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it is written on, which is read by the name its type ends in, and `{spelled}` ends in neither; drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`")
+    }
+
+    #[test]
+    fn a_target_hands_over_a_clone_of_the_pointer_it_dereferences_and_marks() {
+        let subject: Subject = parse_quote! {
+            enum Any {
+                #[dispatch(deref, clone)]
+                Cloned(Arc<Circle>),
+                #[dispatch(deref, clone)]
+                Counted(std::rc::Rc<Circle>),
+                #[dispatch(deref)]
+                Unmarked(Arc<Circle>),
+                #[dispatch(deref)]
+                Boxed(Box<Circle>),
+                #[dispatch(via = *, clone)]
+                Starred(Arc<Circle>),
+                Held(Arc<Circle>),
+                Plain(Circle),
+                Named {
+                    #[dispatch(deref, clone)]
+                    inner: Arc<Circle>,
+                    label: u32,
+                },
+                #[dispatch(clone)]
+                Split {
+                    #[dispatch(deref)]
+                    inner: Arc<Circle>,
+                },
+            }
+        };
+        assert!(misplaced(&subject).is_empty());
+        let entries = subject.read().unwrap();
+        let clones = |name: &str| {
+            let target = target(&entries, name);
+            (
+                target.hands_over_a_clone_of(SharedPointer::Rc),
+                target.hands_over_a_clone_of(SharedPointer::Arc),
+            )
+        };
+        assert_eq!(clones("Cloned"), (false, true));
+        assert_eq!(
+            clones("Counted"),
+            (true, false),
+            "the kind is read from the name the path ends in"
+        );
+        assert_eq!(clones("Unmarked"), (false, false), "a clone is asked for");
+        assert_eq!(
+            clones("Boxed"),
+            (false, false),
+            "a `Box` is no shared pointer"
+        );
+        assert_eq!(clones("Starred"), (false, true), "`via = *` is `deref`");
+        assert_eq!(
+            clones("Held"),
+            (false, false),
+            "without `deref` nothing is cloned"
+        );
+        assert_eq!(clones("Plain"), (false, false));
+        assert_eq!(
+            clones("Named"),
+            (false, true),
+            "the mark on a variant's field counts"
+        );
+        assert_eq!(
+            clones("Split"),
+            (false, true),
+            "a variant's `clone` goes with its field's `deref`"
+        );
+        assert_eq!(target(&entries, "Cloned").the_holder(), "`Cloned`");
+        assert_eq!(target(&entries, "Named").the_holder(), "`Named`");
+    }
+
+    #[test]
+    fn a_structs_field_hands_over_a_clone_where_it_says_so() {
+        let subject: Subject = parse_quote! {
+            struct Wrapper {
+                #[dispatch(deref, clone)]
+                inner: Arc<Circle>,
+                label: u32,
+            }
+        };
+        assert!(misplaced(&subject).is_empty());
+        let entries = subject.read().unwrap();
+        let inner = target(&entries, "inner");
+        assert!(inner.hands_over_a_clone_of(SharedPointer::Arc));
+        assert!(!inner.hands_over_a_clone_of(SharedPointer::Rc));
+        assert_eq!(inner.the_holder(), "the field");
+        let unmarked: Subject = parse_quote!(
+            struct Wrapper(#[dispatch(deref)] Rc<Circle>);
+        );
+        let entries = unmarked.read().unwrap();
+        assert!(!entries.targets()[0].hands_over_a_clone_of(SharedPointer::Rc));
+        let marked: Subject = parse_quote!(
+            struct Wrapper(#[dispatch(deref, clone)] Rc<Circle>);
+        );
+        let entries = marked.read().unwrap();
+        assert!(entries.targets()[0].hands_over_a_clone_of(SharedPointer::Rc));
+        let routed: Subject = parse_quote!(
+            struct Wrapper(#[dispatch(via = .0, clone)] Rc<Circle>);
+        );
+        assert_eq!(misplaced(&routed), [BESIDE_NO_DEREF]);
+        let entries = routed.read().unwrap();
+        let target = entries.targets()[0];
+        assert_eq!(
+            target.route.spelled(),
+            ".0",
+            "beside another route `clone` is read as if it were not there"
+        );
+        assert!(
+            !target.hands_over_a_clone_of(SharedPointer::Rc),
+            "a route that is not `deref` goes through no pointer to clone"
+        );
+    }
+
+    #[test]
+    fn clone_beside_no_route_follows_deref_and_hands_a_clone_over() {
+        let alone: Subject = parse_quote! {
+            struct Wrapper {
+                #[dispatch(clone)]
+                inner: Arc<Circle>,
+            }
+        };
+        assert_eq!(misplaced(&alone), [BESIDE_NO_DEREF]);
+        let entries = alone.read().unwrap();
+        let inner = target(&entries, "inner");
+        assert!(
+            inner.route.is_deref(),
+            "the route is the `deref` the sentence says to write"
+        );
+        assert!(inner.hands_over_a_clone_of(SharedPointer::Arc));
+        let variant: Subject = parse_quote! {
+            enum Any {
+                #[dispatch(clone)]
+                Shared(Rc<Circle>),
+                Named {
+                    #[dispatch(clone)]
+                    inner: Rc<Circle>,
+                    label: u32,
+                },
+            }
+        };
+        assert_eq!(misplaced(&variant), [BESIDE_NO_DEREF, BESIDE_NO_DEREF]);
+        let entries = variant.read().unwrap();
+        for name in ["Shared", "Named"] {
+            let target = target(&entries, name);
+            assert!(target.route.is_deref(), "`{name}` follows `deref`");
+            assert!(target.hands_over_a_clone_of(SharedPointer::Rc));
+        }
+    }
+
+    #[test]
+    fn a_clone_mark_settles_the_route_it_is_written_beside() {
+        let key = || -> Option<Ident> { Some(parse_quote!(clone)) };
+        let spelled = |(mark, route): (Option<CloneMark>, Route)| {
+            (mark.map(|mark| mark.beside_deref), route.spelled())
+        };
+        let deref = || Some(Route::deref());
+        let field = || -> Option<Route> { Some(syn::parse_str(".inner").unwrap()) };
+        assert_eq!(
+            spelled(CloneMark::beside(key(), deref())),
+            (Some(true), Route::deref().spelled())
+        );
+        assert_eq!(
+            spelled(CloneMark::beside(key(), None)),
+            (Some(false), Route::deref().spelled()),
+            "beside no route `clone` is read as if `deref` were there"
+        );
+        assert_eq!(
+            spelled(CloneMark::beside(key(), field())),
+            (Some(false), String::from(".inner")),
+            "beside another route the route is kept"
+        );
+        assert_eq!(
+            spelled(CloneMark::beside(None, None)),
+            (None, Route::default().spelled()),
+            "without `clone` no route is the payload itself"
+        );
+        assert_eq!(
+            spelled(CloneMark::beside(None, field())),
+            (None, String::from(".inner"))
+        );
+    }
+
+    #[test]
+    fn clone_is_written_on_a_pointer_spelled_rc_or_arc() {
+        let on_a_variant: Subject = parse_quote! {
+            enum Any {
+                #[dispatch(deref, clone)]
+                Boxed(Box<Circle>),
+                #[dispatch(deref, clone)]
+                Cloned(Arc<Circle>),
+            }
+        };
+        assert_eq!(
+            misplaced(&on_a_variant),
+            [on_no_shared_pointer("Box<Circle>")]
+        );
+        let entries = on_a_variant.read().unwrap();
+        assert!(!target(&entries, "Boxed").hands_over_a_clone_of(SharedPointer::Arc));
+        assert!(target(&entries, "Cloned").hands_over_a_clone_of(SharedPointer::Arc));
+        let on_a_variants_field: Subject = parse_quote! {
+            enum Any {
+                Named {
+                    #[dispatch(deref, clone)]
+                    inner: &'static Circle,
+                    label: u32,
+                },
+            }
+        };
+        assert_eq!(
+            misplaced(&on_a_variants_field),
+            [on_no_shared_pointer("&'static Circle")]
+        );
+        let on_a_field: Subject = parse_quote! {
+            struct Wrapper {
+                #[dispatch(deref, clone)]
+                inner: Shared<Circle>,
+            }
+        };
+        assert_eq!(
+            misplaced(&on_a_field),
+            [on_no_shared_pointer("Shared<Circle>")],
+            "an alias is read by its own name"
+        );
+        let spelled_in_full: Subject = parse_quote! {
+            struct Wrapper(#[dispatch(deref, clone)] ::std::sync::Arc<dyn Shape + Send>);
+        };
+        assert!(misplaced(&spelled_in_full).is_empty());
+        let weak: Subject = parse_quote! {
+            enum Any {
+                #[dispatch(deref, clone)]
+                Weak(std::rc::Weak<Circle>),
+            }
+        };
+        assert_eq!(
+            misplaced(&weak),
+            [on_no_shared_pointer("std::rc::Weak<Circle>")]
+        );
+        let both: Subject = parse_quote! {
+            enum Any {
+                #[dispatch(clone)]
+                Boxed(Box<Circle>),
+            }
+        };
+        assert_eq!(
+            misplaced(&both),
+            [BESIDE_NO_DEREF],
+            "one sentence for one word, the first that holds"
         );
     }
 }

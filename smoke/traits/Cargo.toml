@@ -10,9 +10,12 @@ whichever = { path = "../.." }
 # Features of this crate alone: `smoke-enums` has none of them, and
 # dispatches a trait whose items are under them. `audit` adds a provided
 # method to `Ledger`, which `smoke/forward/check.py` turns on to see a block
-# that does not account for it fail.
+# that does not account for it fail. `pinned` adds `Account`, whose provided
+# `settle` takes a receiver no arm is written for, which `check.py` turns on
+# to see that method's one sentence across the crate boundary.
 [features]
 default = ["extra"]
 extra = []
 more = []
 audit = []
+pinned = []

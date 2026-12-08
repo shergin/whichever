@@ -295,6 +295,14 @@ impl<'a> ItemWriter<'a> {
                         });
                     }
                 }
+                // A method no item of the block holds and the list does
+                // not name is told by `PartialBlock::unaccounted`. Beside
+                // that sentence a method the trait gives a body is left to
+                // it, so that whatever would stop its forward is not told
+                // as well; a required one is forwarded, which keeps the
+                // impl whole, and so is a restatement's, whose default is
+                // not seen.
+                None if unlisted && function.has_default() => {}
                 rest => plans.push(ItemPlan::Method {
                     method: function,
                     forwarded: None,

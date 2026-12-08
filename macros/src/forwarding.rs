@@ -19,8 +19,8 @@ use proc_macro2::{Delimiter, Group, Span, TokenStream as TokenStream2, TokenTree
 use quote::{quote_spanned, ToTokens};
 use syn::spanned::Spanned;
 use syn::{
-    parse_quote_spanned, Block, Error, Expr, FnArg, Ident, Pat, PatIdent, PatType, Path, Result,
-    Signature, Token,
+    parse_quote_spanned, Block, Error, Expr, FnArg, Ident, Pat, PatIdent, PatType, Path, Receiver,
+    Result, ReturnType, Signature, Token,
 };
 
 use crate::arm::{convert, hygienic, Arm, ArmContext, ArmKind, Declared};
@@ -28,10 +28,12 @@ use crate::options::{ForwardingOptions, TraitOptions};
 use crate::refusal::{Refusal, WayOut};
 use crate::selection::{check_body, select_targets};
 use crate::shape::{
-    argument_kind, classify_receiver, classify_return, is_self, place_borrow, takes_self_argument,
-    turbofish, Access, ArgumentKind, Conversion, FutureShape, ReceiverKind, ReturnSite,
+    argument_kind, classify_receiver, classify_return, future_output, is_self, place_borrow,
+    takes_self_argument, turbofish, unsupported_receiver, Access, ArgumentKind, Conversion,
+    FutureShape, ReceiverKind, ReturnSite,
 };
 use crate::site::Site;
+use crate::spelling;
 use crate::subject::{Entries, Subject};
 
 /// Where a method to forward comes from, with what each of the two paths
@@ -665,6 +667,25 @@ pub(crate) struct MethodPlan {
     may_be_empty: bool,
 }
 
+/// Returns the sentence for a receiver no arm can be written for. It names
+/// the method and the receiver, since the receiver's own tokens may be
+/// another crate's, where the sentence lands on the block's header and says
+/// nothing of which method it means, and it names the ways out the
+/// method's path offers.
+fn receiver_not_forwarded(receiver: &Receiver, method: &Ident, site: &ReturnSite) -> Error {
+    let spelled = spelling::spelled(receiver);
+    let way_out = match site.default {
+        Some((_, block_header)) => format!(
+            "leave it to the trait's default with `#[dispatch(default)] fn {method}(..);` in a `#[whichever::dispatch] {block_header}` block, or write it there"
+        ),
+        None => String::from(site.way_out.in_a_block()),
+    };
+    Error::new_spanned(
+        unsupported_receiver(receiver),
+        format!("`{method}` takes `{spelled}`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; {way_out}"),
+    )
+}
+
 impl MethodPlan {
     /// Reads `signature`, which must have a receiver, and binds its
     /// arguments as `names` says. `options` carries a trait's associated
@@ -689,7 +710,10 @@ impl MethodPlan {
         entries: &Entries,
     ) -> Result<Self> {
         let (receiver, mut self_token) = match signature.receiver() {
-            Some(receiver) => (classify_receiver(receiver)?, receiver.self_token),
+            Some(receiver) => match classify_receiver(receiver) {
+                Some(kind) => (kind, receiver.self_token),
+                None => return Err(receiver_not_forwarded(receiver, &signature.ident, site)),
+            },
             None => {
                 return Err(Error::new_spanned(
                     &*signature,
@@ -727,6 +751,19 @@ impl MethodPlan {
             arguments.push(binding);
         }
         let (conversion, future) = classify_return(&signature.output, options, site)?;
+        // A method that takes the subject in a shared pointer and returns a
+        // boxed future is forwarded inside a future of its own, as the
+        // `async fn` a hand writes under `#[async_trait]` is: the subject's
+        // pointer moves into the future and lives until the forwarded call
+        // completes. Handed the payload's future as it is, the subject and
+        // everything it holds beside the target would be dropped when the
+        // method returns, before the first poll.
+        let future = match (future, receiver, &signature.output) {
+            (None, ReceiverKind::Shared(_), ReturnType::Type(_, ty)) => future_output(ty)
+                .map(|(_, shape)| shape)
+                .filter(|shape| matches!(shape, FutureShape::Boxed(_))),
+            (future, ..) => future,
+        };
         let awaited = signature.asyncness.is_some() || future.is_some();
         let always_present = entries.iter().any(|entry| !entry.is_conditional());
         Ok(Self {
@@ -981,6 +1018,15 @@ mod tests {
                     #[dispatch]
                     inner: Circle,
                 },
+                #[dispatch(deref, clone)]
+                Counted(Rc<Circle>),
+                #[dispatch(deref, clone)]
+                Cloned(Arc<Circle>),
+                #[dispatch(deref, clone)]
+                DynCloned(Arc<dyn Shape>),
+                #[dispatch(deref)]
+                Unmarked(Arc<Circle>),
+                Held(Arc<Circle>),
             }
         }
     }
@@ -1054,6 +1100,7 @@ mod tests {
             Some(Refusal::SharedPointerBorrowedMutably(_)) => "shared pointer borrowed mutably",
             Some(Refusal::MovedOutOfPointer(_)) => "moved out of a pointer",
             Some(Refusal::NoBoxToHandOver) => "no box to hand over",
+            Some(Refusal::NoPointerToClone(_)) => "no pointer to clone",
             Some(Refusal::NotRebuilt) => "not rebuilt",
         }
     }
@@ -1204,6 +1251,245 @@ mod tests {
         assert_eq!(
             refusal(parse_quote!(fn boxed(self: Box<Self>) -> Self), "Tagged"),
             "no box to hand over"
+        );
+    }
+
+    #[test]
+    fn a_shared_receiver_is_handed_a_clone_of_the_pointer_marked_for_it() {
+        let rc: Signature = parse_quote!(fn spawn(self: Rc<Self>) -> u32);
+        let arc: Signature = parse_quote!(fn spawn(self: Arc<Self>) -> u32);
+        assert_eq!(refusal(rc.clone(), "Counted"), "none");
+        assert_eq!(refusal(arc.clone(), "Cloned"), "none");
+        assert_eq!(
+            refusal(arc.clone(), "DynCloned"),
+            "none",
+            "a trait object behind the pointer is handed the clone as well"
+        );
+        assert_eq!(
+            refusal(rc.clone(), "Cloned"),
+            "no pointer to clone",
+            "an `Arc` is no `Rc`"
+        );
+        assert_eq!(refusal(arc.clone(), "Counted"), "no pointer to clone");
+        for variant in [
+            "Unmarked", "Held", "Plain", "Boxed", "Shared", "Routed", "Named",
+        ] {
+            assert_eq!(
+                refusal(arc.clone(), variant),
+                "no pointer to clone",
+                "`{variant}` has no `Arc` marked `clone`"
+            );
+        }
+        assert_eq!(
+            refusal(
+                parse_quote!(fn spawn(self: Arc<Self>, other: &Self) -> u32),
+                "Cloned"
+            ),
+            "none",
+            "a `Self` argument by reference is matched beside it"
+        );
+    }
+
+    #[test]
+    fn a_shared_receiver_is_refused_after_what_its_other_arguments_ask() {
+        assert_eq!(
+            refusal(
+                parse_quote!(fn spawn(self: Arc<Self>, other: &mut Self) -> u32),
+                "Shared"
+            ),
+            "shared pointer borrowed mutably"
+        );
+        assert_eq!(
+            refusal(
+                parse_quote!(fn spawn(self: Arc<Self>, other: Self) -> u32),
+                "Cloned"
+            ),
+            "moved out of a pointer",
+            "a `Self` argument by value moves out of the pointer it is matched through"
+        );
+        assert_eq!(
+            refusal(
+                parse_quote!(fn spawn(self: Arc<Self>) -> u32 where Self: Sized),
+                "DynCloned"
+            ),
+            "trait object"
+        );
+    }
+
+    #[test]
+    fn a_shared_receivers_boxed_future_is_forwarded_inside_a_future_of_its_own() {
+        let subject = shapes();
+        let entries = subject.read().unwrap();
+        let future = |signature: Signature| {
+            let plan = plan(&signature, &subject, &entries);
+            let shape = match &plan.future {
+                None => String::from("none"),
+                Some(FutureShape::Opaque) => String::from("opaque"),
+                Some(FutureShape::Boxed(path)) => format!("boxed by {}", path.to_token_stream()),
+            };
+            (shape, plan.awaited)
+        };
+        let boxed = |text: &str| (format!("boxed by {text}"), true);
+        for receiver in ["Rc", "Arc"] {
+            let kept: Signature = syn::parse_str(&format!(
+                "fn start(self: {receiver}<Self>, delay: u32) -> Pin<Box<dyn Future<Output = u32> + Send + 'async_trait>>"
+            ))
+            .unwrap();
+            assert_eq!(
+                future(kept),
+                boxed("Box"),
+                "a future kept as it is is forwarded inside one of its own under `self: {receiver}<Self>`"
+            );
+            let converted: Signature = syn::parse_str(&format!(
+                "fn start(self: {receiver}<Self>) -> ::core::pin::Pin<std::boxed::Box<dyn Future<Output = Self>>>"
+            ))
+            .unwrap();
+            assert_eq!(
+                future(converted),
+                boxed("std :: boxed :: Box"),
+                "a converted future is boxed with the `Box` the signature names"
+            );
+            let plain: Signature =
+                syn::parse_str(&format!("fn start(self: {receiver}<Self>) -> u32")).unwrap();
+            assert_eq!(future(plain), (String::from("none"), false));
+            let opaque: Signature = syn::parse_str(&format!(
+                "fn start(self: {receiver}<Self>) -> impl Future<Output = u32>"
+            ))
+            .unwrap();
+            assert_eq!(future(opaque), (String::from("opaque"), true));
+            let pinned_reference: Signature = syn::parse_str(&format!(
+                "fn start(self: {receiver}<Self>) -> Pin<&'static mut u32>"
+            ))
+            .unwrap();
+            assert_eq!(
+                future(pinned_reference),
+                (String::from("none"), false),
+                "a pinned value that is no boxed future is returned as it is"
+            );
+        }
+        assert_eq!(
+            future(parse_quote!(
+                fn start(&self) -> Pin<Box<dyn Future<Output = u32> + Send + '_>>
+            )),
+            (String::from("none"), false),
+            "under a reference the payload's future is returned as it is"
+        );
+        assert_eq!(
+            future(parse_quote!(
+                fn start(self: Box<Self>) -> Pin<Box<dyn Future<Output = u32>>>
+            )),
+            (String::from("none"), false),
+            "under `self: Box<Self>` the payload's future is returned as it is"
+        );
+    }
+
+    #[test]
+    fn a_shared_receiver_is_matched_through_its_pointer() {
+        let subject = shapes();
+        let entries = subject.read().unwrap();
+        for signature in [
+            parse_quote!(fn spawn(self: Rc<Self>) -> u32),
+            parse_quote!(fn spawn(self: Arc<Self>) -> u32),
+        ] {
+            let plan = plan(&signature, &subject, &entries);
+            assert!(!plan.by_place, "the pointer is matched, not a place");
+            assert_eq!(
+                plan.scrutinee(site()).to_string(),
+                quote::quote!(&*self).to_string()
+            );
+        }
+        let beside = plan(
+            &parse_quote!(fn same(self: Arc<Self>, other: &Self) -> bool),
+            &subject,
+            &entries,
+        );
+        assert_eq!(
+            beside.scrutinee(site()).to_string(),
+            quote::quote!((&*self, other)).to_string(),
+            "a `Self` argument is matched beside it"
+        );
+        let conditional: Subject = parse_quote! {
+            enum Any {
+                #[cfg(unix)]
+                #[dispatch(deref, clone)]
+                Unix(Arc<Circle>),
+            }
+        };
+        let entries = conditional.read().unwrap();
+        let place = plan(
+            &parse_quote!(fn spawn(self: Arc<Self>) -> u32),
+            &conditional,
+            &entries,
+        );
+        assert!(place.by_place && place.may_be_empty);
+        assert_eq!(
+            place.scrutinee(site()).to_string(),
+            quote::quote!(*&*self).to_string(),
+            "an enum that may be empty is matched as the place the pointer lends"
+        );
+    }
+
+    /// The error `signature` is read with on the path `way_out` names, with
+    /// the trait's default offered in a block with the header given.
+    fn unread(signature: Signature, way_out: WayOut, default: Option<&str>) -> String {
+        let subject = shapes();
+        let entries = subject.read().unwrap();
+        let mut signature = signature;
+        let ident = signature.ident.clone();
+        let read = MethodPlan::read(
+            &mut signature,
+            ArgumentNames::WrittenOrGenerated,
+            SelfArguments::Dispatch,
+            None,
+            &ReturnSite {
+                subject: subject.ident(),
+                one_target: subject.has_one_target(),
+                way_out,
+                default: default.map(|header| (&ident, header)),
+            },
+            None,
+            &entries,
+        );
+        match read {
+            Ok(_) => panic!("expected an error"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_receiver_that_is_not_forwarded_is_named_with_its_method_and_way_out() {
+        let receivers = "the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`";
+        assert_eq!(
+            unread(
+                parse_quote!(fn pinned(self: Pin<Box<Self>>) -> u32),
+                way_out(),
+                None
+            ),
+            format!("`pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; {receivers}; write the method in a `#[whichever::dispatch] impl` block")
+        );
+        assert_eq!(
+            unread(
+                parse_quote!(fn pinned(self: Pin<Box<Self>>) -> u32),
+                way_out(),
+                Some("impl Shape for Any")
+            ),
+            format!("`pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; {receivers}; leave it to the trait's default with `#[dispatch(default)] fn pinned(..);` in a `#[whichever::dispatch] impl Shape for Any` block, or write it there")
+        );
+        let inherent = WayOut {
+            on_trait: false,
+            ..way_out()
+        };
+        assert_eq!(
+            unread(parse_quote!(fn weak(self: Weak<Self>)), inherent, None),
+            format!("`weak` takes `self: Weak<Self>`, a receiver that is not forwarded; {receivers}; give it a body")
+        );
+        let with_body = WayOut {
+            has_body: true,
+            ..inherent
+        };
+        assert_eq!(
+            unread(parse_quote!(fn shared(self: &Rc<Self>)), with_body, None),
+            format!("`shared` takes `self: &Rc<Self>`, a receiver that is not forwarded; {receivers}; drop its `#[dispatch(..)]`, and the body handles every variant")
         );
     }
 

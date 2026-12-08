@@ -1,0 +1,10 @@
+file: macros/src/forwarding.rs
+breaks: A method that takes `self: Rc<Self>` or `self: Arc<Self>` and returns a boxed future is forwarded inside a future of its own that the subject's pointer moves into, also where the output is kept as it is, so that the pointer lives until the forwarded call is over, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` says.
+expect: killed
+witness: s0=deref-arc-clone s1=none recv=arc ret=boxed-future
+witness: s0=deref-rc-clone s1=none recv=rc ret=boxed-future
+
+find:
+            (None, ReceiverKind::Shared(_), ReturnType::Type(_, ty)) => future_output(ty)
+replace:
+            (None, ReceiverKind::Shared(_), ReturnType::Type(_, ty)) if false => future_output(ty)

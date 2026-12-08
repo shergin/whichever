@@ -1,13 +1,8 @@
-error: this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`
-  --> tests/ui/two_unsupported_methods.rs:7:21
+error: `shared` takes `self: Rc<Self>`, and `Square` holds a plain `Square`; hold `Rc<Square>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+  --> tests/ui/two_unsupported_methods.rs:27:12
    |
- 7 |     fn shared(self: Rc<Self>) -> u32;
-   |                     ^^^^^^^^
-...
-25 | #[whichever::dispatch(Shape)]
-   |                       ----- in this macro invocation
-   |
-   = note: this error originates in the macro `Shape` (in Nightly builds, run with -Z macro-backtrace for more info)
+27 |     Square(Square),
+   |            ^^^^^^
 
 error: a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
   --> tests/ui/two_unsupported_methods.rs:8:25

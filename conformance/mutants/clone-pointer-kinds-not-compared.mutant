@@ -1,0 +1,10 @@
+file: macros/src/subject.rs
+breaks: The receiver's pointer and the holder's have to be of one kind, `Rc` or `Arc`, and a holder of the other kind is one sentence on it, as `docs/decisions/a-shared-pointer-is-cloned-where-its-holder-says-so.md` says.
+expect: killed
+witness: s0=deref-arc-clone s1=none recv=rc
+witness: s0=deref-rc-clone s1=deref-arc-clone recv=arc
+
+find:
+        self.clones && self.route.is_deref() && SharedPointer::of(self.payload) == Some(pointer)
+replace:
+        self.clones && self.route.is_deref() && (SharedPointer::of(self.payload) == Some(pointer) || SharedPointer::of(self.payload).is_some())

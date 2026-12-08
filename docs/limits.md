@@ -79,8 +79,8 @@ On this page:
 - **An enum that only forwards [inherent methods](inherent-methods.md)
   may hold variants of any other form.** Those variants have no payload
   to forward to, so they take the method's body.
-- **The marked field of a variant takes `deref`, `via = route` and
-  `via_mut = route` only.** The other variant options belong to the variant itself:
+- **The marked field of a variant takes `deref`, `clone`, `via = route`
+  and `via_mut = route` only.** The other variant options belong to the variant itself:
   `from` and `try_from` go on the variant, not on its field.
 - **A variant's marked field cannot list a trait**, as a struct's field
   may. The variant is already the target of every trait its enum
@@ -91,12 +91,64 @@ On this page:
 ## Receivers
 
 - **A receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`,
-  `self: Pin<&Self>` or `self: Pin<&mut Self>`.** `self: Box<Self>` is
+  `self: Pin<&Self>` or `self: Pin<&mut Self>`, or `self: Rc<Self>` or
+  `self: Arc<Self>` over a pointer marked `clone`.** `self: Box<Self>` is
   forwarded only to `deref` variants that hold a `Box`. The two `Pin`
   receivers need every payload to be `Unpin`.
-- **`Rc<Self>`, `Arc<Self>` and `Pin<Box<Self>>` receivers are not
-  supported.** Forwarding them would need a refcount or an allocation,
-  which a hand-written `match` does not do.
+- **`self: Rc<Self>` and `self: Arc<Self>` are forwarded only through
+  a pointer of the same kind, marked `#[dispatch(deref, clone)]`.** The
+  payload is handed a clone of the pointer its variant or field holds,
+  one reference count a call, which the signature does not ask for, so
+  it is never done unasked. See
+  [Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
+  What stays out, each an error on the payload that names the way out:
+  - **A plain payload.** It has no pointer to hand over, and making one
+    would allocate on every call. Hold `Arc<Payload>` in a
+    `#[dispatch(deref, clone)]` variant or field, or implement the
+    method by hand.
+  - **A `Box` or another pointer under `deref`**, or a pointer of the
+    other kind, an `Rc` for `self: Arc<Self>`. There is no pointer of
+    the receiver's kind to hand a clone of over.
+  - **The pointer held without `deref`, or with `deref` but without
+    `clone`.** Nothing says that it may be cloned. Add
+    `#[dispatch(deref, clone)]`.
+  - **A route that goes on past the pointer**, such as
+    `#[dispatch(via = *.inner)] Through(Arc<Holder>)`. The pointer
+    that would be handed over is the one around `Holder`, not one of the
+    target's. Reach the target with `deref` alone,
+    `#[dispatch(deref, clone)]`, or implement the method by hand.
+- **`clone` goes on a pointer spelled `Rc<..>` or `Arc<..>`.** On any
+  other type, such as `Box<Base>`, it is an error on `clone`, since it
+  could never apply. The kind is read from the name the type ends in,
+  because a macro sees the type as it is spelled and cannot resolve a
+  name. So:
+  - **A type alias of `Arc`**, such as `type Shared<T> = Arc<T>;`, is
+    not taken for one, and gets the error. Spell the field `Arc<..>`; a
+    full path, `std::sync::Arc<..>`, is fine.
+  - **Another crate's type that happens to be named `Arc`** passes the
+    check, and is then rustc's type error.
+- **Through the wrapper, the forwarded method sees one more owner** of
+  its pointer than without it, the clone and the wrapper's own pointer,
+  until the call returns. Your value's own pointer is let go after the
+  call, since letting it go first could drop the wrapper before the call
+  it forwards. So `Arc::try_unwrap(self)` or `Arc::get_mut` in that
+  method does not succeed through the wrapper. A method that returns a
+  boxed future, as `#[async_trait]` writes an `async fn`, is forwarded
+  inside a future of its own: your value's pointer moves into it, the
+  clone is made when it is polled, and the wrapper is dropped after the
+  forwarded call completes, as in a hand-written `async fn`.
+- **`clone` goes with `deref`.** Alone, it is an error, since the
+  pointer it clones is the one `deref` reaches the target through.
+- **Any other receiver with a type is not forwarded**, such as
+  `self: Pin<Box<Self>>`, `self: &Arc<Self>` or a receiver type of your
+  own. `self: Pin<Box<Self>>` would need the payload boxed again, which
+  allocates, and the attribute writes no arm for the others. The error
+  names the method and its receiver, since the receiver may be written
+  in another crate, and the way out: leave a provided method to the
+  trait's default with `#[dispatch(default)]` in a
+  [partial impl block](partial-impl-blocks.md), or write the method
+  there. An inherent method's error names its own way out, such as its
+  body.
 - **On an enum, a method without a receiver, such as `fn new() -> Self`,
   needs a default body or an implementation of your own.** It has no
   value to match on, so there is no variant to forward to. Give the trait
@@ -816,8 +868,9 @@ them. These rules decide where and when you see it:
   features are unified across a build and counting per build could make
   a method missing with no edit to the block. A listed method that
   cannot be forwarded gets its error on its name in the list. The impl is
-  still written, forwarding what the block does not hold, so each error
-  is the only one.
+  still written: a provided method the block leaves out stays at the
+  trait's default, and a required one is forwarded so that the impl is
+  whole. So each error is the only one.
 - **Under `forward(..)`, a required method the block holds under a
   `#[cfg]` only, and does not list, is an error where that `#[cfg]` is
   off**, on the item. It follows the item's `#[cfg]` the other way round:

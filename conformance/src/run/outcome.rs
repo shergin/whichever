@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_limit_agrees_only_with_its_sentence_on_its_anchor() {
-        let cell = Cell::parse("recv=rc").expect("an id");
+        let cell = Cell::parse("recv=pin-box").expect("an id");
         let rendered = render(&cell);
         let verdict = cell.verdict();
         let on_method = Outcome {

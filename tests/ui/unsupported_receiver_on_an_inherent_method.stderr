@@ -1,0 +1,11 @@
+error: `pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; give it a body
+  --> tests/ui/unsupported_receiver_on_an_inherent_method.rs:22:21
+   |
+22 |     fn pinned(self: Pin<Box<Self>>) -> u32;
+   |                     ^^^^^^^^^^^^^^
+
+error: `pinned_or_zero` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; drop its `#[dispatch(..)]`, and the body handles every variant
+  --> tests/ui/unsupported_receiver_on_an_inherent_method.rs:25:29
+   |
+25 |     fn pinned_or_zero(self: Pin<Box<Self>>) -> u32 {
+   |                             ^^^^^^^^^^^^^^

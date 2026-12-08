@@ -24,7 +24,7 @@ use super::path::{Form as PathForm, Site as PathSite};
 use super::qualifier::Generic;
 use super::receiver::Lends;
 use super::returns::{Associated, FutureKind, Node};
-use super::target::{Form, Pointer, Storage};
+use super::target::{Form, NoClone, Pointer, Storage};
 use super::{
     Agreement, Argument, Arms, Callee, Cfg, Conversion, Declaration, Deprecation, Generics, Home,
     Item, Lift, Owner, Path, Qualifier, Receiver, Return, Second, Stack, Target, Third, Verdict,
@@ -185,6 +185,9 @@ pub fn verdict(cell: &Cell) -> Verdict {
     if let Some(verdict) = under_cfg_attr(cell) {
         return verdict;
     }
+    if let Some(verdict) = clone_misplaced(cell) {
+        return verdict;
+    }
     if let Some(verdict) = unread(cell) {
         return verdict;
     }
@@ -281,6 +284,12 @@ fn own_arms(cell: &Cell) -> Option<Verdict> {
     if !arms_path {
         return (cell.arms != Arms::Answered).then_some(Verdict::NonCanonical);
     }
+    // `whichever::foreign::Display`'s `fmt` is written by the model as
+    // the trait's attribute or a block names it, with no arms of its own,
+    // on a struct as on an enum.
+    if cell.decl.descriptor().foreign.is_some() {
+        return Some(Verdict::NonCanonical);
+    }
     if cell.s0.descriptor().is_struct() {
         return (cell.arms != Arms::Answered).then_some(Verdict::NonCanonical);
     }
@@ -299,11 +308,6 @@ fn own_arms(cell: &Cell) -> Option<Verdict> {
     // the arm alone decides whether the variant is forwarded.
     let conditional = matches!(cell.arms, Arms::CfgOn | Arms::CfgOff);
     if conditional && cell.cfg.of(1).is_some() {
-        return Some(Verdict::NonCanonical);
-    }
-    // `whichever::foreign::Display`'s `fmt` is written by the model as
-    // the trait's attribute or a block names it, with no arms of its own.
-    if cell.decl.descriptor().foreign.is_some() {
         return Some(Verdict::NonCanonical);
     }
     // In a build that leaves no variant, no arm reads the arguments the
@@ -370,7 +374,8 @@ fn malformed(cell: &Cell) -> Option<&'static str> {
     }
     // A boxed future is spelled as `#[async_trait]` writes it, its lifetime
     // named and bound by what the method takes, so it is Rust under every
-    // receiver.
+    // receiver. A payload's body makes its answer before the future, so the
+    // future holds no `self: Rc<Self>` it is handed and stays `Send`.
     None
 }
 
@@ -631,10 +636,16 @@ fn listed(cell: &Cell) -> Option<Verdict> {
     }
     // A receiver that cannot be forwarded is the sentence of a method the
     // list names and the impl forwards, which the attribute's own list
-    // never reaches but stands beside.
-    let names_forwarded = matches!(cell.path, Path::BlockForward | Path::AttributeForward);
+    // never reaches but stands beside; and of a required method the list
+    // leaves out, which is forwarded beside the sentence that names it, where
+    // a provided one is left to the trait's default with no sentence of its
+    // own.
+    let crossed = matches!(
+        cell.path,
+        Path::BlockForward | Path::AttributeForward | Path::BlockForwardMissing
+    );
     let refused = cell.recv.descriptor().unwrap.is_none();
-    if cell.recv != Receiver::Shared && (!refused || !names_forwarded) {
+    if cell.recv != Receiver::Shared && (!refused || !crossed) {
         return Some(Verdict::NonCanonical);
     }
     match cell.decl {
@@ -655,8 +666,22 @@ fn listed(cell: &Cell) -> Option<Verdict> {
     if cell.path == Path::BlockForwardEmpty && !cell.base_reaches_all() {
         return Some(Verdict::NonCanonical);
     }
+    // "A provided method the block leaves out stays at the trait's default,
+    // since under the list nothing is forwarded that nobody named. A
+    // required method it leaves out is forwarded, so that the impl is
+    // whole. [..] a missing method adds no error of its own, unless it is
+    // required and cannot be forwarded either" (partial-impl-blocks.md, "The
+    // rule"): a provided `m` the list leaves out is judged as a block that
+    // leaves it there, so a sentence a forward of it would carry is not
+    // predicted.
+    let left_out = !list.on_subject
+        && cell.forward_unaccounted().contains(&"m")
+        && cell.qual.descriptor().provided;
     let alone = verdict(&Cell {
-        path: list.alone,
+        path: match left_out {
+            true => Path::BlockDefault,
+            false => list.alone,
+        },
         ..*cell
     });
     let mut sentences = Vec::new();
@@ -856,6 +881,38 @@ fn under_cfg_attr(cell: &Cell) -> Option<Verdict> {
     let neutral = Cell {
         s0: cell.s0,
         s1: cell.s1,
+        ..Cell::neutral()
+    };
+    (*cell != neutral).then_some(Verdict::NonCanonical)
+}
+
+/// The sentence of a `clone` that cannot apply where it is written, or
+/// `None` where the first variant's field has none. "`clone` without
+/// `deref` is a sentence: the pointer it speaks of is the one `deref` goes
+/// through", and "`clone` on a holder that ends in neither is a sentence on
+/// `clone`" (a-shared-pointer-is-cloned-where-its-holder-says-so.md), on
+/// the word.
+pub fn misplaced_clone(target: Target) -> Option<Limit> {
+    match target {
+        Target::MarkedClone => Some(Limit::CloneWithoutDeref),
+        Target::MarkedBoxClone => Some(Limit::CloneOnOtherPointer),
+        _ => None,
+    }
+}
+
+/// A first variant whose `clone` cannot apply, or `None` where it has none.
+/// The field is read as its sentence's way out has it, `clone` beside no
+/// route as if `deref` were there, and `clone` on a pointer of no kind as
+/// if it were not there (the target's descriptor), and the impl is written
+/// beside the sentence, added in `limits`. Only the variants and the
+/// receiver depart from the neutral cell, the receivers that take a clone
+/// among them.
+fn clone_misplaced(cell: &Cell) -> Option<Verdict> {
+    misplaced_clone(cell.s0)?;
+    let neutral = Cell {
+        s0: cell.s0,
+        s1: cell.s1,
+        recv: cell.recv,
         ..Cell::neutral()
     };
     (*cell != neutral).then_some(Verdict::NonCanonical)
@@ -1295,8 +1352,9 @@ fn unpredicted(cell: &Cell) -> Option<&'static str> {
     if inherent {
         // An inherent method forwards by method-call syntax to the
         // payloads' own `m` (inherent-methods.md), under the receivers the
-        // trait's forwarding takes; one that would need a refcount or an
-        // allocation is not described for an inherent method.
+        // trait's forwarding takes. Under `self: Rc<Self>` and `self:
+        // Arc<Self>` it is not modelled, nor is the sentence of a receiver
+        // that is not forwarded in its words; `tests/ui` holds them.
         let forwarded = match cell.recv {
             Receiver::Shared
             | Receiver::Exclusive
@@ -1308,7 +1366,7 @@ fn unpredicted(cell: &Cell) -> Option<&'static str> {
         };
         if !forwarded {
             return Some(
-                "an inherent method under a receiver that would need a refcount or an allocation",
+                "an inherent method under `self: Rc<Self>`, `self: Arc<Self>` or `self: Pin<Box<Self>>`",
             );
         }
         if let Some(reason) = unpredicted_callee(cell) {
@@ -1940,11 +1998,16 @@ fn limits(cell: &Cell) -> Vec<Expected> {
     if cell.s0.descriptor().under_cfg_attr {
         expect(Limit::MarkUnderCfgAttr, Anchor::Variant(0));
     }
+    // A `clone` that cannot apply is one sentence on the word, on the line
+    // of the field it is written on (`clone_misplaced`).
+    if let Some(limit) = misplaced_clone(cell.s0) {
+        expect(limit, Anchor::Variant(0));
+    }
 
-    // "Receivers are `self`, `&self`, `&mut self`, `self: Box<Self>` [..],
-    // and `self: Pin<&Self>` or `self: Pin<&mut Self>` [..]. `Rc<Self>`,
-    // `Arc<Self>` and `Pin<Box<Self>>` would need a refcount or an
-    // allocation, so they are not."
+    // "Every other receiver with a type stays unforwarded. Its sentence now
+    // names the method, the receiver and the way out" (a-shared-pointer-is-
+    // cloned-where-its-holder-says-so.md): `self: Pin<Box<Self>>` would need
+    // an allocation (receivers-that-allocate-are-rejected.md).
     if forwarded && receiver.unwrap.is_none() {
         expect(Limit::Receiver, on_method);
     }
@@ -2093,6 +2156,43 @@ fn limits(cell: &Cell) -> Vec<Expected> {
                     | Pointer::Exclusive,
                 ) => Limit::BoxSelfOnSharedPointer,
                 None => Limit::BoxSelfPlain,
+            };
+            expect(limit, Anchor::Variant(slot.index));
+        }
+    }
+
+    // "`clone`, beside `deref`, on the variant or field that holds the
+    // pointer [..]. With it, a method that takes the enum or struct in the
+    // same kind of pointer is forwarded. [..] Without it, or where the holder
+    // is not that pointer dereferenced, the method is one sentence on the
+    // payload. It names the method, the mark to add where the pointer is
+    // already there, and the way out" (a-shared-pointer-is-cloned-where-
+    // its-holder-says-so.md): a pointer there without the mark, a pointer of
+    // another kind, and a payload held plain are each a sentence of its own.
+    // "The pointer's kind is read from the name its type ends in, [..] and
+    // the receiver's and the holder's have to match." An inherent method is
+    // not modelled under these receivers (`unpredicted`).
+    if let Some(pointer) = cell.recv.shared_pointer() {
+        for (slot, _, target) in &method_live {
+            // Open question: a trait object under a method that requires
+            // `Self: Sized` is that sentence alone on its arm, which the
+            // documents do not order against this one; the arm carries one.
+            if target.is_object() && cell.requires_sized() {
+                continue;
+            }
+            // Open question: a `clone` written where it cannot apply is told
+            // once, on the word, and a method it would have served says
+            // nothing more about that variant; the documents name only the
+            // sentence on the word.
+            if slot.index == 0 && misplaced_clone(cell.s0).is_some() {
+                continue;
+            }
+            let limit = match target.no_clone(pointer) {
+                None => continue,
+                Some(NoClone::Unmarked) => Limit::SharedSelfUnmarked,
+                Some(NoClone::OtherPointer) => Limit::SharedSelfOnOtherPointer,
+                Some(NoClone::PastPointer) => Limit::SharedSelfPastPointer,
+                Some(NoClone::Plain) => Limit::SharedSelfPlain,
             };
             expect(limit, Anchor::Variant(slot.index));
         }
@@ -2610,24 +2710,31 @@ fn rejections(cell: &Cell) -> Vec<Rejection> {
     // (docs/decisions/a-boxed-future-is-rewrapped-by-boxing.md), and the
     // future is `+ Send`, as `#[async_trait]` writes it. The block is
     // `Send` only where the enum is `Sync` under a shared receiver, and
-    // `Send` under any other; a variant over an `Rc` is neither, so a
+    // `Send` under any other; a variant over an `Rc` is neither, and nor is
+    // a block that holds `self: Rc<Self>`, so a
     // hand's block is refused too, with rustc's error for a future, which
     // has no code. A boxed future forwarded as it is holds nothing of the
-    // enum.
-    let converted = node.future().is_some_and(|(kind, output)| {
+    // enum, except under `self: Rc<Self>` and `self: Arc<Self>`, whose
+    // `match` "sits in a future of its own that the pointer moves into"
+    // whatever the output (a-shared-pointer-is-cloned-where-its-holder-
+    // says-so.md), so under `self: Rc<Self>` that future is not `Send`.
+    let shared = cell.recv.shared_pointer().is_some();
+    let in_a_block = node.future().is_some_and(|(kind, output)| {
         kind == FutureKind::Boxed
-            && output
-                .conversion()
-                .is_some_and(|conversion| !conversion.is_keep())
+            && (shared
+                || output
+                    .conversion()
+                    .is_some_and(|conversion| !conversion.is_keep()))
     });
     let unsendable = cell
         .live_slots()
         .iter()
-        .any(|(_, _, target)| target.pointer() == Some(Pointer::Rc));
-    if forwarded && converted && unsendable {
+        .any(|(_, _, target)| target.pointer() == Some(Pointer::Rc))
+        || cell.recv == Receiver::Rc;
+    if forwarded && in_a_block && unsendable {
         reject(
             "future cannot be sent between threads safely",
-            "a converted boxed future, `+ Send`, holding an enum with a variant over an `Rc`",
+            "a boxed future, `+ Send`, whose `async move` block holds an `Rc`",
             Forwarded::Method,
         );
     }
@@ -2683,20 +2790,59 @@ mod tests {
     }
 
     #[test]
-    fn rejected_receivers_are_limits_on_the_method() {
-        for receiver in [Receiver::Rc, Receiver::Arc, Receiver::PinBoxed] {
-            let cell = Cell {
-                recv: receiver,
-                ..Cell::neutral()
-            };
-            assert_eq!(
-                verdict(&cell),
-                Verdict::Limit(vec![Expected {
-                    limit: Limit::Receiver,
-                    anchor: Anchor::Method
-                }])
-            );
-        }
+    fn a_receiver_not_forwarded_is_a_limit_on_the_method() {
+        let cell = Cell {
+            recv: Receiver::PinBoxed,
+            ..Cell::neutral()
+        };
+        assert_eq!(
+            verdict(&cell),
+            Verdict::Limit(vec![Expected {
+                limit: Limit::Receiver,
+                anchor: Anchor::Method
+            }])
+        );
+    }
+
+    #[test]
+    fn a_shared_receiver_is_judged_per_target() {
+        let judged = |id: &str| verdict(&Cell::parse(id).expect("an id"));
+        let on = |limit, slot| {
+            Verdict::Limit(vec![Expected {
+                limit,
+                anchor: Anchor::Variant(slot),
+            }])
+        };
+        assert_eq!(
+            judged("s0=deref-rc-clone s1=deref-rc-clone recv=rc"),
+            Verdict::Pass
+        );
+        assert_eq!(judged("s0=deref-arc-clone s1=none recv=arc"), Verdict::Pass);
+        assert_eq!(
+            judged("s0=struct-deref-arc-clone s1=none recv=arc"),
+            Verdict::Pass
+        );
+        assert_eq!(
+            judged("s0=deref-rc-clone recv=rc"),
+            on(Limit::SharedSelfPlain, 1)
+        );
+        assert_eq!(
+            judged("s0=deref-rc s1=none recv=rc"),
+            on(Limit::SharedSelfUnmarked, 0)
+        );
+        assert_eq!(
+            judged("s0=deref-arc-clone s1=none recv=rc"),
+            on(Limit::SharedSelfOnOtherPointer, 0)
+        );
+        assert_eq!(
+            judged("s0=struct-deref-arc s1=none recv=arc"),
+            on(Limit::SharedSelfUnmarked, 0)
+        );
+        assert_eq!(judged("s0=marked-clone"), on(Limit::CloneWithoutDeref, 0));
+        assert_eq!(
+            judged("s0=marked-box-clone"),
+            on(Limit::CloneOnOtherPointer, 0)
+        );
     }
 
     #[test]

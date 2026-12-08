@@ -1100,6 +1100,11 @@ pub(crate) struct TargetOptions {
     /// How an arm that borrows the target mutably reaches it, `via_mut =
     /// route`, where that is another route.
     pub(crate) mutable: Option<Route>,
+    /// `clone`, beside `deref`: a method that takes `self: Rc<Self>` or
+    /// `self: Arc<Self>` is handed a clone of the pointer the target is
+    /// reached through, which costs a reference count and is never done
+    /// unasked.
+    pub(crate) clone: Option<Ident>,
     pub(crate) from: bool,
     pub(crate) try_from: Option<TryFromForms>,
     /// The traits a struct's field is the target of, `#[dispatch(Rom)]`,
@@ -1130,6 +1135,7 @@ impl TargetOptions {
         let mut options = Self {
             route: None,
             mutable: None,
+            clone: None,
             from: true,
             try_from: None,
             traits: vec![],
@@ -1157,7 +1163,7 @@ impl TargetOptions {
                         if on_variant {
                             return Err(Error::new(
                                 first.span(),
-                                format!("unknown option `{first}`; the options are `deref`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
+                                format!("unknown option `{first}`; the options are `deref`, `clone`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
                             ));
                         }
                         if position == Position::VariantField {
@@ -1170,6 +1176,7 @@ impl TargetOptions {
                     // A name that is no option and takes no value is a
                     // trait the field is the target of.
                     let is_option = key == "deref"
+                        || key == "clone"
                         || key == "via"
                         || key == "via_mut"
                         || ((key == "from" || key == "try_from") && on_variant)
@@ -1178,7 +1185,7 @@ impl TargetOptions {
                         if on_variant {
                             return Err(Error::new(
                                 key.span(),
-                                format!("unknown option `{key}`; the options are `deref`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
+                                format!("unknown option `{key}`; the options are `deref`, `clone`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
                             ));
                         }
                         // A variant is the target of every trait its enum
@@ -1212,6 +1219,11 @@ impl TargetOptions {
                             ));
                         }
                         options.route = Some(route);
+                    } else if key == "clone" {
+                        if options.clone.is_some() {
+                            return Err(given_twice(&key));
+                        }
+                        options.clone = Some(key);
                     } else if key == "via_mut" {
                         input.parse::<Token![=]>()?;
                         if options.mutable.is_some() {
@@ -1228,9 +1240,9 @@ impl TargetOptions {
                         return Err(variant_field_option(&key));
                     } else {
                         let known = if on_variant {
-                            "the options are `deref`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"
+                            "the options are `deref`, `clone`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"
                         } else {
-                            "the options are `deref`, `via = route` and `via_mut = route`, and the traits the field is the target of"
+                            "the options are `deref`, `clone`, `via = route` and `via_mut = route`, and the traits the field is the target of"
                         };
                         return Err(Error::new(
                             key.span(),
@@ -1250,7 +1262,7 @@ impl TargetOptions {
 fn variant_field_option(key: &Ident) -> Error {
     Error::new(
         key.span(),
-        format!("unknown option `{key}`; the options of a variant's field are `deref`, `via = route` and `via_mut = route`, and a trait takes its own route through the variant on the enum, `via(Variant = route)`"),
+        format!("unknown option `{key}`; the options of a variant's field are `deref`, `clone`, `via = route` and `via_mut = route`, and a trait takes its own route through the variant on the enum, `via(Variant = route)`"),
     )
 }
 
@@ -1740,7 +1752,7 @@ mod tests {
             let attributes: Vec<Attribute> = vec![attribute];
             assert_eq!(
                 message(TargetOptions::read(&attributes, Position::Variant)),
-                format!("unknown option `{first}`; the options are `deref`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
+                format!("unknown option `{first}`; the options are `deref`, `clone`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"),
                 "a variant names no trait"
             );
             let on_field = message(TargetOptions::read(&attributes, Position::VariantField));
@@ -1767,7 +1779,7 @@ mod tests {
         assert_eq!(lent.route.unwrap().spelled(), ".base()");
         assert_eq!(lent.mutable.unwrap().spelled(), ".base_mut()");
         let sentence =
-            "the options of a variant's field are `deref`, `via = route` and `via_mut = route`";
+            "the options of a variant's field are `deref`, `clone`, `via = route` and `via_mut = route`";
         for refused in [
             parse_quote!(#[dispatch(Shape)]),
             parse_quote!(#[dispatch(from = false)]),
@@ -1779,6 +1791,99 @@ mod tests {
         }
         assert!(
             message(field(parse_quote!(#[dispatch(Shape)]))).starts_with("unknown option `Shape`")
+        );
+    }
+
+    #[test]
+    fn clone_is_read_beside_deref_in_every_position() {
+        for position in [
+            Position::Variant,
+            Position::VariantField,
+            Position::StructField,
+        ] {
+            let read = |attributes: &[Attribute]| TargetOptions::read(attributes, position);
+            let bare = read(&[parse_quote!(#[dispatch(deref)])]).unwrap();
+            assert!(bare.clone.is_none(), "`deref` alone clones nothing");
+            let marked = read(&[parse_quote!(#[dispatch(deref, clone)])]).unwrap();
+            assert!(marked.route.is_some_and(|route| route.is_deref()));
+            assert_eq!(marked.clone.unwrap().to_string(), "clone");
+            let after = read(&[parse_quote!(#[dispatch(clone, deref)])]).unwrap();
+            assert!(after.clone.is_some(), "the order of the two is free");
+            let apart = read(&[
+                parse_quote!(#[dispatch(deref)]),
+                parse_quote!(#[dispatch(clone)]),
+            ])
+            .unwrap();
+            assert!(
+                apart.clone.is_some() && apart.route.is_some_and(|route| route.is_deref()),
+                "`deref` may be said on another attribute"
+            );
+        }
+    }
+
+    #[test]
+    fn clone_is_read_beside_any_route_and_judged_with_the_payload() {
+        for position in [
+            Position::Variant,
+            Position::VariantField,
+            Position::StructField,
+        ] {
+            let read = |attribute: Attribute| TargetOptions::read(&[attribute], position);
+            let alone = read(parse_quote!(#[dispatch(clone)])).unwrap();
+            assert!(
+                alone.clone.is_some() && alone.route.is_none(),
+                "`clone` beside no route is read as written; the subject settles it"
+            );
+            let routed = read(parse_quote!(#[dispatch(clone, via = .inner)])).unwrap();
+            assert!(routed.clone.is_some());
+            assert_eq!(routed.route.unwrap().spelled(), ".inner");
+            let starred = read(parse_quote!(#[dispatch(via = *, clone)])).unwrap();
+            assert!(
+                starred.clone.is_some() && starred.route.is_some_and(|route| route.is_deref()),
+                "`via = *` is `deref` spelled as a route"
+            );
+        }
+    }
+
+    #[test]
+    fn clone_given_twice_is_refused() {
+        for position in [
+            Position::Variant,
+            Position::VariantField,
+            Position::StructField,
+        ] {
+            let read = |attributes: &[Attribute]| TargetOptions::read(attributes, position);
+            assert_eq!(
+                message(read(&[parse_quote!(#[dispatch(deref, clone, clone)])])),
+                "`clone` is given twice"
+            );
+            assert_eq!(
+                message(read(&[
+                    parse_quote!(#[dispatch(deref, clone)]),
+                    parse_quote!(#[dispatch(clone)]),
+                ])),
+                "`clone` is given twice",
+                "across two attributes as well"
+            );
+        }
+    }
+
+    #[test]
+    fn the_unknown_option_sentences_name_clone_after_deref() {
+        let unknown = |attribute: Attribute, position: Position| {
+            message(TargetOptions::read(&[attribute], position))
+        };
+        assert_eq!(
+            unknown(parse_quote!(#[dispatch(bogus = 1)]), Position::Variant),
+            "unknown option `bogus`; the options are `deref`, `clone`, `via = route`, `via_mut = route`, `from = false` and `try_from = true`"
+        );
+        assert_eq!(
+            unknown(parse_quote!(#[dispatch(bogus = 1)]), Position::StructField),
+            "unknown option `bogus`; the options are `deref`, `clone`, `via = route` and `via_mut = route`, and the traits the field is the target of"
+        );
+        assert_eq!(
+            unknown(parse_quote!(#[dispatch(bogus = 1)]), Position::VariantField),
+            "unknown option `bogus`; the options of a variant's field are `deref`, `clone`, `via = route` and `via_mut = route`, and a trait takes its own route through the variant on the enum, `via(Variant = route)`"
         );
     }
 

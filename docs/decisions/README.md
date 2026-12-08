@@ -17,6 +17,8 @@ the planning notes, the note holds the long form and the record names it.
 - [The trait travels in a macro, not a cache](the-trait-travels-in-a-macro.md)
 - [The carrier macro's name and home](the-carrier-macros-name-and-home.md)
 - [Receivers that would allocate are rejected](receivers-that-allocate-are-rejected.md)
+- [A shared pointer is cloned where its holder says so](a-shared-pointer-is-cloned-where-its-holder-says-so.md),
+  superseding the one above for `self: Rc<Self>` and `self: Arc<Self>`
 - [`impl Trait` returns: an enum forwards futures, a struct forwards them all](impl-trait-returns-are-forwarded-through-a-struct.md),
   superseding [`impl Trait` returns are rejected, except futures](impl-trait-returns-are-rejected-except-futures.md)
 - [Variants that reach one type are not told apart](variants-that-reach-one-type-are-not-told-apart.md),

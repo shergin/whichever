@@ -688,6 +688,15 @@ impl Store for Retrying {
 }
 ```
 
+A wrapper that holds its store in an `Arc` instead, `inner: Arc<Disk>`,
+may have to forward methods that take `self: Arc<Self>`, such as a
+`spawn` that keeps the store alive in a task. Write
+`#[dispatch(deref, clone)]` on the field, and those are forwarded too,
+each handed a clone of the field's `Arc`, so the block need not write
+them out as `Arc::clone(&self.inner).spawn()`. A clone is one reference
+count a call, which is why you have to ask for it. See
+[Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
+
 Every method the block does not hold is forwarded as it is, without the
 wrapping. That includes a method added to the trait later. On its own,
 the block does not report it: the struct still builds, and its file does
@@ -821,8 +830,12 @@ The fine print:
   error: `audit` and `rotate` are methods of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list each to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
   ```
 
-- **The impl is still written**, forwarding what the block does not
-  hold. So each error on the list is the only one you see.
+- **The impl is still written.** A provided method the block leaves out
+  stays at the trait's default, since under the list nothing is
+  forwarded that nobody named. A required method it leaves out is
+  forwarded, so that the impl is whole. So each error on the list is the
+  only one you see: a missing method adds no error of its own, unless it
+  is required and cannot be forwarded either.
 - **Only methods count.** Associated types and consts need no entry: an
   override or the first variant supplies them as before.
 - **An enum's block works the same way** as a struct's.
@@ -862,10 +875,19 @@ Each of these is an error on the entry's own name in the list:
   listed too: that means "forward it in the other builds" (see
   [`forward(..)` and `#[cfg]`](#forward-and-cfg)).
 
-A listed method that cannot be forwarded, such as one that takes
-`self: Arc<Self>`, gets its usual error, on its name in the list. That
-helps most when the trait is in another crate. Unlisted, the same error
-lands on the block's header and does not say which method it means.
+A listed method that cannot be forwarded gets its usual error, on its
+name in the list. One that takes `self: Pin<Box<Self>>` gets:
+
+```text
+error: `pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; leave it to the trait's default with `#[dispatch(default)] fn pinned(..);` in a `#[whichever::dispatch] impl Store for Retrying` block, or write it there
+```
+
+That helps most when the trait is in another crate. Unlisted, the same
+error lands on the block's header, and only the method's name in the
+sentence says which method it means. A method that takes
+`self: Arc<Self>` may be listed when the field is marked
+`#[dispatch(deref, clone)]`; without `clone`, it gets its error on the
+field.
 
 ### `forward(..)` and `#[cfg]`
 

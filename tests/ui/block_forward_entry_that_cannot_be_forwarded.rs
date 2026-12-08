@@ -1,7 +1,7 @@
-//! A method the block lists in `forward(..)` is asked for by its name
-//! there, so when it cannot be forwarded the sentence is on that name, in
-//! one crate as well as across crates, where the trait's tokens are the
-//! other crate's.
+//! A method the block lists in `forward(..)` that the payload cannot take
+//! is refused as the subject's attribute refuses it, on the payload, in a
+//! sentence that names the method; a receiver no arm is written for is on
+//! the entry, `block_forward_entry_with_a_receiver_not_forwarded`.
 use std::rc::Rc;
 
 #[whichever::dispatchable]

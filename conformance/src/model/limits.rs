@@ -5,8 +5,23 @@
 /// `docs/limits.md` it reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Limit {
-    /// A receiver that would need a refcount or an allocation.
+    /// A receiver that is not forwarded, `self: Pin<Box<Self>>`.
     Receiver,
+    /// `self: Rc<Self>` or `self: Arc<Self>` over a target that holds that
+    /// pointer behind `deref` without `clone`.
+    SharedSelfUnmarked,
+    /// `self: Rc<Self>` or `self: Arc<Self>` over a target reached through
+    /// a pointer of another kind.
+    SharedSelfOnOtherPointer,
+    /// `self: Rc<Self>` or `self: Arc<Self>` over a target reached by a
+    /// route that dereferences that pointer and goes on past it.
+    SharedSelfPastPointer,
+    /// `self: Rc<Self>` or `self: Arc<Self>` over a target held plain.
+    SharedSelfPlain,
+    /// `clone` without `deref`.
+    CloneWithoutDeref,
+    /// `clone` on a pointer whose type ends in neither `Rc` nor `Arc`.
+    CloneOnOtherPointer,
     /// A unit variant, which holds no payload.
     UnitVariant,
     /// A variant of several unmarked fields.
@@ -190,6 +205,12 @@ pub const DID_YOU_MEAN: &str = "did you mean";
 /// [`Limit::ForwardConditionalWithoutDefault`].
 pub const FORWARD_CONDITIONAL_CASE: &str = "block_forward_required_method_held_under_a_cfg_only";
 
+/// The `tests/ui` case that pins [`Limit::SharedSelfPastPointer`].
+pub const SHARED_SELF_PAST_POINTER_CASE: &str = "arc_self_through_a_route_past_the_pointer";
+
+/// The `tests/ui` case that pins [`Limit::CloneOnOtherPointer`].
+pub const CLONE_ON_OTHER_POINTER_CASE: &str = "clone_on_a_box";
+
 /// A catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -218,6 +239,16 @@ impl Limit {
     /// against them.
     pub const ALL: &'static [Limit] = &[
         Limit::Receiver,
+        // Before `SharedSelfPlain`, whose needle its way out holds.
+        Limit::CloneWithoutDeref,
+        Limit::CloneOnOtherPointer,
+        Limit::SharedSelfUnmarked,
+        // Before `SharedSelfPlain`, whose needle its way out holds too.
+        Limit::SharedSelfOnOtherPointer,
+        // Before `SharedSelfPlain`, whose needle its way out holds too.
+        Limit::SharedSelfPastPointer,
+        // Before `BoxSelfPlain`, whose needle it holds.
+        Limit::SharedSelfPlain,
         Limit::UnitVariant,
         Limit::TwoFields,
         Limit::SelfArgumentWithoutMismatch,
@@ -296,8 +327,45 @@ impl Limit {
         let entry = match self {
             Limit::Receiver => entry(
                 "receiver",
-                "this receiver type is not supported",
+                "a receiver that is not forwarded; the receivers are",
+                "unsupported_receiver_on_a_required_method",
+            ),
+            Limit::SharedSelfUnmarked => entry(
+                "shared-self-unmarked",
+                "which is handed over only as a clone, one more reference count a call",
                 "rc_self_receiver",
+            ),
+            Limit::SharedSelfOnOtherPointer => entry(
+                "shared-self-on-other-pointer",
+                "to hand a clone of over",
+                "rc_self_over_an_arc_holder",
+            ),
+            Limit::SharedSelfPastPointer => entry(
+                "shared-self-past-pointer",
+                "the pointer that would be handed over",
+                SHARED_SELF_PAST_POINTER_CASE,
+            ),
+            // A payload that already is the pointer, held without `deref`,
+            // is told to add the mark, and has the same key: the model
+            // holds no such payload, since the trait is not its.
+            Limit::SharedSelfPlain => entry(
+                "shared-self-plain",
+                "`#[dispatch(deref, clone)]`",
+                "arc_self_on_a_plain_field",
+            ),
+            // The field is read as if `deref` were there, so the impl is
+            // written beside the sentence.
+            Limit::CloneWithoutDeref => entry(
+                "clone-without-deref",
+                "`clone` goes with `deref`",
+                "clone_without_deref_on_a_variants_field",
+            ),
+            // The field is read as if `clone` were not there, so the impl
+            // is written beside the sentence.
+            Limit::CloneOnOtherPointer => entry(
+                "clone-on-other-pointer",
+                "which is read by the name its type ends in",
+                CLONE_ON_OTHER_POINTER_CASE,
             ),
             Limit::UnitVariant => entry(
                 "unit-variant",
@@ -360,7 +428,7 @@ impl Limit {
                 keeps_impl: false,
                 ..entry(
                     "variant-field-option",
-                    "the options of a variant's field are `deref`, `via = route` and `via_mut = route`",
+                    "the options of a variant's field are",
                     "trait_named_on_a_variants_field",
                 )
             },
@@ -639,7 +707,22 @@ impl Limit {
             ),
         };
         let (way_out, tail) = match self {
-            Limit::Receiver => ("a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`", false),
+            // The method's own way out follows, by its path (`wording`).
+            Limit::Receiver => ("the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`", false),
+            // The holder is the variant by its name, or the field.
+            Limit::SharedSelfUnmarked => ("say so with `#[dispatch(deref, clone)]` on", true),
+            // The pointer and the noun, the variant's or the field's, are
+            // among the names (`wording`).
+            Limit::SharedSelfOnOtherPointer | Limit::SharedSelfPlain => {
+                ("in a `#[dispatch(deref, clone)]`", true)
+            }
+            Limit::CloneWithoutDeref => ("write `#[dispatch(deref, clone)]`", false),
+            Limit::CloneOnOtherPointer => {
+                ("drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`", false)
+            }
+            Limit::SharedSelfPastPointer => {
+                ("reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or", true)
+            }
             Limit::UnitVariant => ("or forward inherent methods instead, whose body handles it", false),
             Limit::TwoFields => ("mark the field to forward to with `#[dispatch]`, or forward inherent methods instead", false),
             Limit::SelfArgumentWithoutMismatch => ("give the result for two different variants with `#[dispatch(mismatch = <expr>)]` on the trait method or", false),
@@ -784,6 +867,8 @@ impl Limit {
             | Limit::MismatchForAbsentMethod
             | Limit::GenericAssociatedType
             | Limit::VariantFieldOption
+            | Limit::CloneWithoutDeref
+            | Limit::CloneOnOtherPointer
             | Limit::MacroInBlock
             | Limit::FieldTraitSpelt
             | Limit::BlockTraitSpelt
@@ -820,6 +905,10 @@ impl Limit {
             | Limit::NamedFieldUnderWrapper
             | Limit::NamedVariantUnderWrapper
             | Limit::BoxSelfOnSharedPointer
+            | Limit::SharedSelfUnmarked
+            | Limit::SharedSelfOnOtherPointer
+            | Limit::SharedSelfPastPointer
+            | Limit::SharedSelfPlain
             | Limit::MovesThroughSharedPointer
             | Limit::MethodRouteOnMutSelf
             | Limit::DefaultWithoutDefault
@@ -867,8 +956,14 @@ impl Limit {
             | Limit::NamedFieldUnderWrapper
             | Limit::NamedVariantUnderWrapper
             | Limit::VariantFieldOption
+            | Limit::CloneWithoutDeref
+            | Limit::CloneOnOtherPointer
             | Limit::MacroInBlock
             | Limit::BoxSelfOnSharedPointer
+            | Limit::SharedSelfUnmarked
+            | Limit::SharedSelfOnOtherPointer
+            | Limit::SharedSelfPastPointer
+            | Limit::SharedSelfPlain
             | Limit::MovesThroughSharedPointer
             | Limit::MutableBorrowThroughSharedPointer
             | Limit::MismatchForAbsentMethod

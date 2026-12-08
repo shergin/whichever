@@ -663,6 +663,43 @@ pub(crate) enum ReceiverKind {
     /// `self: Pin<&Self>` and `self: Pin<&mut Self>`: unpinned, matched, and
     /// the payload pinned again, which needs every payload to be `Unpin`.
     Pinned(Borrow),
+    /// `self: Rc<Self>` and `self: Arc<Self>`: the subject is matched
+    /// through the pointer, and a `deref` target that holds the same kind
+    /// of pointer and is marked `clone` hands a clone of its own over, one
+    /// reference count a call, which is why it has to be asked for.
+    Shared(SharedPointer),
+}
+
+/// A pointer that shares what it points at and is handed on by cloning it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SharedPointer {
+    /// `Rc`.
+    Rc,
+    /// `Arc`.
+    Arc,
+}
+
+impl SharedPointer {
+    /// Reads the pointer a path names, by the name it ends in.
+    fn named(ident: &Ident) -> Option<Self> {
+        if ident == "Rc" {
+            return Some(SharedPointer::Rc);
+        }
+        (ident == "Arc").then_some(SharedPointer::Arc)
+    }
+
+    /// Reads what shared pointer `payload` is, when it is one.
+    pub(crate) fn of(payload: &Type) -> Option<Self> {
+        Self::named(&last_segment(payload)?.ident)
+    }
+
+    /// Returns the pointer's name, as a sentence spells it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            SharedPointer::Rc => "Rc",
+            SharedPointer::Arc => "Arc",
+        }
+    }
 }
 
 impl ReceiverKind {
@@ -674,6 +711,8 @@ impl ReceiverKind {
             ReceiverKind::Value(access) => access,
             ReceiverKind::Boxed => Access::Owned,
             ReceiverKind::Pinned(borrow) => borrow.into(),
+            // The pointer lends the subject shared, and nothing more.
+            ReceiverKind::Shared(_) => Access::Shared,
         }
     }
 
@@ -686,32 +725,32 @@ impl ReceiverKind {
             ReceiverKind::Value(access) => access.borrow(),
             ReceiverKind::Boxed => None,
             ReceiverKind::Pinned(borrow) => Some(borrow),
+            ReceiverKind::Shared(_) => Some(Borrow::Shared),
         }
     }
 }
 
 /// Classifies a receiver: the shorthands by their spelling, and a receiver
-/// with a type by that type; any other type is an error.
-pub(crate) fn classify_receiver(receiver: &Receiver) -> Result<ReceiverKind> {
-    let unsupported: &dyn ToTokens = match &receiver.kind {
-        syn::ReceiverKind::Value => return Ok(ReceiverKind::Value(Access::Owned)),
-        syn::ReceiverKind::Reference(_, _, None) => {
-            return Ok(ReceiverKind::Value(Access::Shared));
-        }
-        syn::ReceiverKind::Reference(_, _, Some(_)) => {
-            return Ok(ReceiverKind::Value(Access::Exclusive));
-        }
-        syn::ReceiverKind::Typed(_, ty) => match typed_receiver(ty) {
-            Some(kind) => return Ok(kind),
-            None => &**ty,
-        },
+/// with a type by that type; nothing for one no arm can be written for,
+/// which the caller reports in the words of the method it is reading.
+pub(crate) fn classify_receiver(receiver: &Receiver) -> Option<ReceiverKind> {
+    match &receiver.kind {
+        syn::ReceiverKind::Value => Some(ReceiverKind::Value(Access::Owned)),
+        syn::ReceiverKind::Reference(_, _, None) => Some(ReceiverKind::Value(Access::Shared)),
+        syn::ReceiverKind::Reference(_, _, Some(_)) => Some(ReceiverKind::Value(Access::Exclusive)),
+        syn::ReceiverKind::Typed(_, ty) => typed_receiver(ty),
         // `syn` leaves room for shorthands the language may gain.
+        _ => None,
+    }
+}
+
+/// Returns the tokens of a receiver no arm can be written for, which its
+/// sentence is written on: the receiver's type, or the receiver itself.
+pub(crate) fn unsupported_receiver(receiver: &Receiver) -> &dyn ToTokens {
+    match &receiver.kind {
+        syn::ReceiverKind::Typed(_, ty) => &**ty,
         _ => receiver,
-    };
-    Err(Error::new_spanned(
-        unsupported,
-        "this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`",
-    ))
+    }
 }
 
 /// Classifies a receiver written with a type, `self: Box<Self>`, by that
@@ -732,6 +771,11 @@ fn typed_receiver(ty: &Type) -> Option<ReceiverKind> {
     };
     if segment.ident == "Box" && is_self(argument) {
         return Some(ReceiverKind::Boxed);
+    }
+    if let Some(pointer) = SharedPointer::named(&segment.ident) {
+        if is_self(argument) {
+            return Some(ReceiverKind::Shared(pointer));
+        }
     }
     if segment.ident == "Pin" {
         if let Type::Reference(reference) = argument {
@@ -929,7 +973,7 @@ mod tests {
 
     #[test]
     fn receivers_are_classified_by_their_spelling_or_type() {
-        let receiver = |receiver: Receiver| classify_receiver(&receiver);
+        let receiver = |receiver: Receiver| classify_receiver(&receiver).ok_or(());
         assert!(matches!(
             receiver(parse_quote!(&self)),
             Ok(ReceiverKind::Value(Access::Shared))
@@ -986,9 +1030,88 @@ mod tests {
             receiver(parse_quote!(self: Pin<&Self>)),
             Ok(ReceiverKind::Pinned(Borrow::Shared))
         ));
-        assert!(receiver(parse_quote!(self: Rc<Self>)).is_err());
-        assert!(receiver(parse_quote!(self: Arc<Self>)).is_err());
+        assert!(matches!(
+            receiver(parse_quote!(self: Rc<Self>)),
+            Ok(ReceiverKind::Shared(SharedPointer::Rc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(self: Arc<Self>)),
+            Ok(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
         assert!(receiver(parse_quote!(self: &Rc<Self>)).is_err());
+        assert!(receiver(parse_quote!(self: Pin<Box<Self>>)).is_err());
+    }
+
+    #[test]
+    fn a_shared_receiver_is_read_by_the_name_its_pointer_ends_in() {
+        let receiver = |receiver: Receiver| classify_receiver(&receiver);
+        assert!(matches!(
+            receiver(parse_quote!(self: std::rc::Rc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Rc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(self: ::std::sync::Arc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(mut self: Arc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
+        assert!(
+            receiver(parse_quote!(self: Arc<Circle>)).is_none(),
+            "a pointer to another type is no receiver of the subject"
+        );
+        assert!(
+            receiver(parse_quote!(self: Arc<Self, Global>)).is_none(),
+            "a pointer with an allocator is not read"
+        );
+        assert!(receiver(parse_quote!(self: Weak<Self>)).is_none());
+        assert!(receiver(parse_quote!(self: Pin<Arc<Self>>)).is_none());
+        assert!(receiver(parse_quote!(self: Arc<&Self>)).is_none());
+    }
+
+    #[test]
+    fn a_shared_receiver_lends_the_subject_shared() {
+        for pointer in [SharedPointer::Rc, SharedPointer::Arc] {
+            assert!(ReceiverKind::Shared(pointer).access() == Access::Shared);
+            assert!(ReceiverKind::Shared(pointer).borrow() == Some(Borrow::Shared));
+        }
+    }
+
+    #[test]
+    fn the_receivers_sentence_is_on_its_type_or_on_the_receiver() {
+        let spelled = |receiver: Receiver| {
+            unsupported_receiver(&receiver)
+                .to_token_stream()
+                .to_string()
+        };
+        let ty = |ty: Type| ty.to_token_stream().to_string();
+        assert_eq!(
+            spelled(parse_quote!(self: Pin<Box<Self>>)),
+            ty(parse_quote!(Pin<Box<Self>>))
+        );
+        assert_eq!(
+            spelled(parse_quote!(self: Weak<Self>)),
+            ty(parse_quote!(Weak<Self>))
+        );
+    }
+
+    #[test]
+    fn a_shared_pointer_is_read_by_the_name_its_path_ends_in() {
+        let of = |ty: Type| SharedPointer::of(&ty);
+        assert!(of(parse_quote!(Rc<Circle>)) == Some(SharedPointer::Rc));
+        assert!(of(parse_quote!(std::rc::Rc<dyn Shape>)) == Some(SharedPointer::Rc));
+        assert!(of(parse_quote!(Arc<Circle>)) == Some(SharedPointer::Arc));
+        assert!(of(parse_quote!(::std::sync::Arc<dyn Shape + Send>)) == Some(SharedPointer::Arc));
+        assert!(of(parse_quote!(Box<Circle>)).is_none());
+        assert!(
+            of(parse_quote!(&'a Circle)).is_none(),
+            "a reference shares what it points at, and cloning it hands over no pointer"
+        );
+        assert!(of(parse_quote!(Weak<Circle>)).is_none());
+        assert!(of(parse_quote!(Circle)).is_none());
+        assert_eq!(SharedPointer::Rc.name(), "Rc");
+        assert_eq!(SharedPointer::Arc.name(), "Arc");
     }
 
     #[test]

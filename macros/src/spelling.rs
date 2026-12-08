@@ -21,6 +21,21 @@ enum Piece {
     Close(char),
 }
 
+/// Returns the article a sentence puts before `spelled`, a type as
+/// `spelled` gives it: "an" before a vowel, and before `Rc`, which is read
+/// out letter by letter.
+pub(crate) fn article(spelled: &str) -> &'static str {
+    let vowel = spelled
+        .chars()
+        .next()
+        .is_some_and(|first| "AEIOUaeiou".contains(first));
+    if vowel || spelled.starts_with("Rc") {
+        "an"
+    } else {
+        "a"
+    }
+}
+
 /// Spells `tokens` for a sentence.
 pub(crate) fn spelled(tokens: &impl ToTokens) -> String {
     let mut pieces = vec![];
@@ -203,5 +218,23 @@ mod tests {
         let mut tokens = TokenStream2::new();
         tokens.extend([TokenTree::Group(group)]);
         assert_eq!(spelled(&tokens), "&'a Name");
+    }
+
+    #[test]
+    fn an_article_is_an_before_a_vowel_and_before_rc() {
+        assert_eq!(article("Arc<Base>"), "an");
+        assert_eq!(article("Rc<Base>"), "an");
+        assert_eq!(article("Rc"), "an");
+        assert_eq!(article("Option<Base>"), "an");
+        assert_eq!(article("impl Shape"), "an");
+        assert_eq!(article("Box<Base>"), "a");
+        assert_eq!(article("Rect"), "a", "only `Rc` is read letter by letter");
+        assert_eq!(
+            article("std::sync::Arc<Base>"),
+            "a",
+            "the first letter is the path's"
+        );
+        assert_eq!(article("&'a Base"), "a");
+        assert_eq!(article(""), "a");
     }
 }

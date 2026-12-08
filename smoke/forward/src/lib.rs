@@ -54,6 +54,29 @@ impl Ledger for Unaccounted {
     }
 }
 
+/// A decorator over `Account` from a plain partial impl block, which
+/// forwards every method it does not write, `settle` among them.
+#[cfg(feature = "settled")]
+#[dispatch]
+pub struct Settled {
+    inner: Book,
+}
+
+#[cfg(feature = "settled")]
+#[dispatch]
+impl smoke_traits::Account for Settled {}
+
+/// A decorator over `Account` that lists `settle` in `forward(..)`.
+#[cfg(feature = "settled-listed")]
+#[dispatch]
+pub struct SettledListed {
+    inner: Book,
+}
+
+#[cfg(feature = "settled-listed")]
+#[dispatch(forward(balance, settle))]
+impl smoke_traits::Account for SettledListed {}
+
 #[cfg(test)]
 mod tests {
     use smoke_traits::{audited, AUDIT};

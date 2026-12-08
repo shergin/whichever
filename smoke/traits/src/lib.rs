@@ -275,6 +275,28 @@ impl Ledger for Book {
     }
 }
 
+/// There under `pinned`: a trait whose provided method takes `self:
+/// Pin<Box<Self>>`, a receiver no arm is written for. A block of
+/// `smoke-forward` that forwards it fails to build with one sentence that
+/// names the method and the receiver, though both are this crate's tokens.
+#[cfg(feature = "pinned")]
+#[dispatchable]
+pub trait Account {
+    /// Returns the balance.
+    fn balance(&self) -> u32;
+    /// Settles the account for good; nothing to do by default.
+    fn settle(self: std::pin::Pin<Box<Self>>) -> u32 {
+        0
+    }
+}
+
+#[cfg(feature = "pinned")]
+impl Account for Book {
+    fn balance(&self) -> u32 {
+        self.0
+    }
+}
+
 /// An enum with no attribute at all, which `smoke-enums` restates and
 /// forwards a trait of its own over.
 pub enum Either<L, R> {

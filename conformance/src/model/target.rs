@@ -123,9 +123,84 @@ pub struct TargetDescriptor {
     /// error on the mark, and the item is read as if the mark were plain,
     /// so nothing else follows" (limits.md).
     pub under_cfg_attr: bool,
+    /// Whether the variant or the field says `clone`: "With it, a method
+    /// that takes the enum or struct in the same kind of pointer is
+    /// forwarded. [..] the arm hands the payload's own pointer over, cloned"
+    /// (a-shared-pointer-is-cloned-where-its-holder-says-so.md).
+    pub clones: bool,
+}
+
+/// A pointer a method's receiver shares the subject in, `self: Rc<Self>`
+/// or `self: Arc<Self>`, which an arm hands on by cloning the target's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SharedPointer {
+    /// `Rc`.
+    Rc,
+    /// `Arc`.
+    Arc,
+}
+
+impl SharedPointer {
+    /// Returns the pointer's name, as a type and a sentence spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SharedPointer::Rc => "Rc",
+            SharedPointer::Arc => "Arc",
+        }
+    }
+
+    /// Returns the pointer a variant holds of this kind.
+    pub fn pointer(self) -> Pointer {
+        match self {
+            SharedPointer::Rc => Pointer::Rc,
+            SharedPointer::Arc => Pointer::Arc,
+        }
+    }
+}
+
+/// Why a target cannot take a method that takes `self: Rc<Self>` or
+/// `self: Arc<Self>`, the sentence of each kind
+/// (a-shared-pointer-is-cloned-where-its-holder-says-so.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoClone {
+    /// The pointer is there and dereferenced, and nothing says it may be
+    /// cloned.
+    Unmarked,
+    /// The target is reached through a pointer of another kind, or through
+    /// a route that starts by dereferencing one.
+    OtherPointer,
+    /// The target is reached through a route that dereferences the pointer
+    /// and goes on past it, to a field of what it points at.
+    PastPointer,
+    /// The target is held plain, or reached through a route that
+    /// dereferences nothing.
+    Plain,
 }
 
 impl TargetDescriptor {
+    /// Returns why the target cannot hand over a clone of a `pointer`, or
+    /// `None` where it can: it holds that pointer behind `deref` and says
+    /// `clone`. A route that dereferences the receiver's kind of pointer and
+    /// reads a field of what it points at, `*.payload`, holds the pointer,
+    /// but the target is not what it points at, so the pointer cannot be
+    /// handed over in the target's place: "the holder is not that pointer
+    /// dereferenced" (a-shared-pointer-is-cloned-where-its-holder-says-so.md),
+    /// a sentence of its own that names `deref` alone as the way.
+    pub fn no_clone(&self, pointer: SharedPointer) -> Option<NoClone> {
+        let dereferenced = self.route.first() == Some(&Step::Deref);
+        let same = self.pointer() == Some(pointer.pointer());
+        if self.is_deref() && same {
+            return (!self.clones).then_some(NoClone::Unmarked);
+        }
+        if dereferenced && same {
+            return Some(NoClone::PastPointer);
+        }
+        if dereferenced {
+            return Some(NoClone::OtherPointer);
+        }
+        Some(NoClone::Plain)
+    }
+
     /// Returns the steps a method takes to the target: those named for a
     /// mutable borrow where it borrows `exclusive`ly and the variant names
     /// them, and the route otherwise. "A method that borrows the target
@@ -321,6 +396,7 @@ impl Target {
             refused: false,
             under_cfg_attr: false,
             route_mut: None,
+            clones: false,
         };
         let deref = |pointer| single(Storage::Pointer(pointer), DEREF, Some("deref"));
         match self {
@@ -342,6 +418,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedStruct => TargetDescriptor {
                 storage: Storage::Payload,
@@ -351,6 +428,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::Struct => TargetDescriptor {
                 storage: Storage::Payload,
@@ -360,6 +438,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructNamed => TargetDescriptor {
                 storage: Storage::Payload,
@@ -369,6 +448,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructMarked => TargetDescriptor {
                 storage: Storage::Payload,
@@ -378,6 +458,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedVia => TargetDescriptor {
                 storage: Storage::Wrapper,
@@ -387,6 +468,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::DerefBoxField => single(
                 Storage::WrapperBehind(Pointer::Box),
@@ -415,6 +497,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedDeref => TargetDescriptor {
                 storage: Storage::Pointer(Pointer::Box),
@@ -424,6 +507,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedTrait => TargetDescriptor {
                 storage: Storage::Payload,
@@ -433,6 +517,7 @@ impl Target {
                 refused: true,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedConversion => TargetDescriptor {
                 storage: Storage::Payload,
@@ -442,6 +527,7 @@ impl Target {
                 refused: true,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::MarkedLast => TargetDescriptor {
                 storage: Storage::Payload,
@@ -451,6 +537,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructMarkedLast => TargetDescriptor {
                 storage: Storage::Payload,
@@ -460,6 +547,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructTrait => TargetDescriptor {
                 storage: Storage::Payload,
@@ -469,6 +557,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructTraitSpelt => TargetDescriptor {
                 storage: Storage::Payload,
@@ -478,6 +567,7 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::ViaGetters => TargetDescriptor {
                 route_mut: Some(METHOD_MUT),
@@ -508,10 +598,57 @@ impl Target {
                 refused: false,
                 under_cfg_attr: false,
                 route_mut: None,
+                clones: false,
             },
             Target::StructTraitTypo => TargetDescriptor {
                 option: Some(MISSPELT_TRAIT_ON_FIELD),
                 ..Target::StructTrait.descriptor()
+            },
+            Target::DerefRcClone => TargetDescriptor {
+                option: Some("deref, clone"),
+                clones: true,
+                ..deref(Pointer::Rc)
+            },
+            Target::DerefArcClone => TargetDescriptor {
+                option: Some("deref, clone"),
+                clones: true,
+                ..deref(Pointer::Arc)
+            },
+            // "`clone` beside no route at all is read as if `deref` were
+            // there, which is what its sentence tells you to write": the
+            // field is read as `#[dispatch(deref, clone)]`, impls and all,
+            // and the sentence stands beside it.
+            Target::MarkedClone => TargetDescriptor {
+                storage: Storage::Pointer(Pointer::Rc),
+                form: Form::MarkedTuple,
+                route: DEREF,
+                option: Some("clone"),
+                refused: false,
+                under_cfg_attr: false,
+                route_mut: None,
+                clones: true,
+            },
+            // "The pointer's kind is read from the name its type ends in,
+            // `Rc` or `Arc`", and "`clone` on a holder that ends in neither
+            // is a sentence on `clone`" (the same record): the field is read
+            // as if `clone` were not there, `deref` alone.
+            Target::MarkedBoxClone => TargetDescriptor {
+                storage: Storage::Pointer(Pointer::Box),
+                form: Form::MarkedTuple,
+                route: DEREF,
+                option: Some("deref, clone"),
+                refused: false,
+                under_cfg_attr: false,
+                route_mut: None,
+                clones: false,
+            },
+            Target::StructDerefArc => TargetDescriptor {
+                form: Form::Struct,
+                ..deref(Pointer::Arc)
+            },
+            Target::StructDerefArcClone => TargetDescriptor {
+                form: Form::Struct,
+                ..Target::DerefArcClone.descriptor()
             },
         }
     }
@@ -555,6 +692,8 @@ impl Second {
             Second::ViaMethodField => LaterSlot::Live(Target::ViaMethodField),
             Second::DerefObject => LaterSlot::Live(Target::DerefObject),
             Second::ViaGetters => LaterSlot::Live(Target::ViaGetters),
+            Second::DerefRcClone => LaterSlot::Live(Target::DerefRcClone),
+            Second::DerefArcClone => LaterSlot::Live(Target::DerefArcClone),
         }
     }
 }
