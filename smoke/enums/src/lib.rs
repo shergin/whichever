@@ -3,7 +3,9 @@
 //! through `Into`, a generic trait at a concrete instantiation, two traits
 //! on one enum, `async` methods and `-> Self`.
 #![allow(async_fn_in_trait)]
-use smoke_traits::{Description, Device, Encoder, Format, Gate, Gated, Lend, Shape, Storage};
+use smoke_traits::{
+    Description, Device, Encoder, Format, Gate, Gated, Lend, Shape, Storage, Tiered,
+};
 use whichever::{dispatch, dispatchable};
 
 #[derive(Debug, Clone)]
@@ -324,6 +326,52 @@ mod gated {
     fn the_items_follow_the_traits_crate() {
         let gated = AnyGated::Gate(Gate(1));
         assert_eq!((gated.plain(), gated.extra()), (1, 2));
+    }
+}
+
+/// An enum over `Tiered`, whose methods under the trait crate's `more` this
+/// crate marks without a `#[cfg]`: it cannot name that feature, and the
+/// marks apply in the builds where `more` is on, by whichever crate turns
+/// it on, and are passed over where it is off.
+#[dispatch]
+pub enum AnyTiered {
+    Gate(Gate),
+    Number(u32),
+}
+
+#[dispatch]
+impl Tiered for AnyTiered {
+    #[dispatch(default)]
+    fn bonus(&self) -> u32;
+
+    #[dispatch(*)]
+    fn rank(&self) -> u32;
+
+    #[dispatch(Gate)]
+    fn level(&self) -> u32 {
+        9
+    }
+}
+
+#[cfg(test)]
+mod tiered {
+    use smoke_traits::{tiers, MORE};
+
+    use super::*;
+
+    #[test]
+    fn the_rest_of_the_trait_forwards() {
+        assert_eq!(AnyTiered::Gate(Gate(1)).base(), 1);
+        assert_eq!(AnyTiered::Number(2).base(), 2);
+    }
+
+    #[test]
+    fn the_marks_apply_where_the_traits_crate_has_the_methods() {
+        assert_eq!(
+            tiers(&AnyTiered::Gate(Gate(1))),
+            MORE.then_some([0, 20, 30])
+        );
+        assert_eq!(tiers(&AnyTiered::Number(2)), MORE.then_some([0, 21, 9]));
     }
 }
 

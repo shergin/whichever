@@ -1205,8 +1205,8 @@
 //!   [restatement](#traits-from-std-and-other-crates), that is the real
 //!   trait's default.
 //!
-//! **A mark names a method the trait has.** A mark on any other name gets
-//! an error on the method's name, such as "`Store` has no method
+//! **A mark names a method the trait has.** A mark on a name the trait has
+//! in no build gets an error on the method's name, such as "`Store` has no method
 //! `purge_al`, so this mark applies to nothing; did you mean
 //! `purge_all`?". The reason: a marked method is not written into the
 //! impl as it stands, so rustc never sees the name on a mark. Without the
@@ -1216,7 +1216,8 @@
 //! is the only one. This keeps a wrapper honest: a read-only struct that
 //! keeps `purge` at the default with `#[dispatch(default)] fn purge(..);`
 //! gets an error when the trait renames `purge`, and does not start
-//! passing the call on.
+//! passing the call on. With no close name, the error ends "name a method
+//! of the trait, or drop the mark".
 //!
 //! **A method is written in full or marked, not both, in any one build.**
 //! A mark of any kind beside a method of its name written without a
@@ -1241,18 +1242,29 @@
 //! - A variant that no method can be forwarded to, such as a unit variant,
 //!   gives an error in the builds in which some method is forwarded to
 //!   every variant, and in no other build.
-//! - A trait method under `#[cfg]` takes its mark under the same `#[cfg]`.
-//!   The block reads the trait of this build, so where the method is
-//!   compiled out, a mark for it names nothing and is the error above. A
-//!   hand-written override needs the same `#[cfg]`, or rustc gives E0407.
-//! - When that `#[cfg]` is a feature of the trait's crate, your crate
-//!   needs a feature of its own that turns it on,
-//!   `purge = ["service/purge"]`, and the mark goes under yours. If
-//!   another crate in the build turns on the trait crate's feature alone,
-//!   your mark is compiled out and the method is forwarded. A wrapper that
-//!   has to keep the method at the default whatever the rest of the build
-//!   does depends on the feature outright, `features = ["purge"]`, and
-//!   writes the mark without a `#[cfg]`.
+//! - A trait method under `#[cfg]` takes its mark without a `#[cfg]`. The
+//!   carrier macro names the methods each build of the trait leaves out,
+//!   so where the method is compiled out, its mark is passed over without
+//!   an error, and where the method is there, the mark applies. You need
+//!   not know whether the `#[cfg]` holds. Only methods are named this way,
+//!   not associated types or consts.
+//! - A method written in full is emitted as written, so for a trait method
+//!   under `#[cfg]` it needs the same `#[cfg]`, as a hand-written override
+//!   does, or rustc gives E0407 in the builds without the method.
+//! - For a feature of the trait's crate, do not put the mark under a
+//!   feature of your own that turns it on, `purge = ["service/purge"]`.
+//!   Cargo unifies features across a build: if another crate turns on the
+//!   trait crate's feature alone, your feature is off, your mark is
+//!   compiled out, and the method is forwarded. The mark without a
+//!   `#[cfg]` is right in every build.
+//! - This needs the trait's crate to be built with this `whichever` or a
+//!   later one. A carrier macro written by an older `whichever` does not
+//!   name the methods left out, so there a mark for a compiled-out method
+//!   cannot be told from a misspelt one and is the error, ending "a method
+//!   under a `#[cfg]` that does not hold in this build takes its mark
+//!   under the same `#[cfg]`, until the trait's crate is built with this
+//!   `whichever`". Put the mark under the method's `#[cfg]` there, or
+//!   rebuild the trait's crate with this version.
 //! - The error for a mark follows the mark's own `#[cfg]`: where it is
 //!   off, the mark is not in the block and there is no error.
 //! - A method written in full and a mark of its name, both under a
@@ -1682,7 +1694,9 @@
 //! - **`#[cfg]` on trait items.** The carrier macro is written once per
 //!   combination of the trait's distinct `cfg` predicates, each copy under
 //!   its own `cfg`. So the generated item exists exactly when the trait's
-//!   does, in a build of the trait's crate.
+//!   does, in a build of the trait's crate. Each copy also names the
+//!   methods its build leaves out, so that a partial impl block can mark
+//!   such a method without knowing whether its `#[cfg]` holds.
 //! - **`#[cfg]` on variants.** An error about a variant, from a method that
 //!   cannot be forwarded to it, is that arm's result, so it sits under the
 //!   variant's `cfg` too. A variant that is compiled out is never an error,
@@ -1883,11 +1897,14 @@
 //!   items out in the block. One under `#[cfg]` is an error where the `cfg`
 //!   is on. Where it is off, the block is read without it, as it is without
 //!   any item under `#[cfg]` that cannot be read.
-//! - **A mark names a method the trait has in this build.** A mark on any
-//!   other name is an error on the method's name, since rustc never sees
-//!   it and the method meant would be forwarded. A trait method under
-//!   `#[cfg]` takes its mark under the same `#[cfg]`; over a restatement,
-//!   the trait is the list the restatement gives. See
+//! - **A mark names a method the trait has.** A mark on a name the trait
+//!   has in no build is an error on the method's name, since rustc never
+//!   sees it and the method meant would be forwarded. A mark for a method
+//!   under a `#[cfg]` that is off in this build is passed over, since the
+//!   carrier macro names the methods a build leaves out; behind a carrier
+//!   macro written by an older `whichever`, it is the error, and the mark
+//!   goes under the method's `#[cfg]`. Over a restatement, the trait is
+//!   the list the restatement gives. See
 //!   [Write a method, or mark it](#write-a-method-or-mark-it).
 //! - **A method is written in full or marked, not both, in any one
 //!   build.** A mark beside a method of its name written without a

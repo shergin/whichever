@@ -350,26 +350,34 @@ under `#[cfg(all())]` and is its sentence, the block withheld; under
 stands beside a second, and `#[dispatch(default)]` on a method with a
 body, are the other items, `tests/ui`'s and the behaviour tests'.
 
-Five more values of `path` hold a mark for a method the trait does not
-have, which is one sentence on the method's name; the impl is written
-without the mark, so the sentence stands alone and the cell is judged as
-`block`, the sentence added
-(`docs/decisions/a-mark-for-no-method-is-a-sentence.md`). Under
-`block-default-gone`, `block-star-gone` and `block-some-gone` the block,
-silent about `m`, marks `fn purge(..)`, a name the trait never had, with
-`default`, with `*`, or with `A` and a body, which is dropped with the
+Six more values of `path` hold a mark for a method the trait does not
+have in this build. The carrier names the methods its definition leaves
+out, so a mark for one of them is passed over without a word, and a name
+the trait has in no build is one sentence on the method's name; the impl
+is written without the mark, so the sentence stands alone and the cell is
+judged as `block`, the sentence added
+(`docs/decisions/a-mark-for-no-method-is-a-sentence.md`,
+`docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md`).
+Under `block-default-gone`, `block-star-gone` and `block-some-gone` the
+block, silent about `m`, marks `fn purge(..)`, a name the trait never had,
+with `default`, with `*`, or with `A` and a body, which is dropped with the
+mark, and the sentence asks you to name a method of the trait or drop the
 mark; under `block-star-typo` it marks `fn mm(..)` with `*`, and the
-sentence asks whether `m` was meant. Under `block-default-unconditional`
-the block marks `m` itself with `default` but without the `#[cfg]` the
-trait method is under, so beside `item=cfg-off` the mark names a method
-this build's trait does not have, where `block-default`, whose mark is
-under that `#[cfg]`, is in no such build and passes. They are crossed
-with the subject, its variants and the trait's home alone, and `A` with
-an enum. Over the restatement of `decl=remote-base`, which lists the
-control method alone, a mark on `m`, `default` or one that forwards, is
-the same sentence in the list's words. A mark for no method beside an
-impl the block withholds, and a typo over a restatement, are
-`tests/ui`'s.
+sentence asks whether `m` was meant. Under `block-default-gone-off` the
+`default` mark on `fn purge(..)` is under `#[cfg(any())]`, so the mark is
+in no build and neither is its sentence, and the cell passes as `block`.
+Under `block-default-unconditional` the block marks `m` itself with
+`default` but without the `#[cfg]` the trait method is under, so beside
+`item=cfg-off` the mark is for a method the carrier leaves out, and the
+cell passes as `block`, as `block-default` does with its mark under that
+`#[cfg]`. They are crossed with the subject, its variants and the trait's
+home alone, and `A` with an enum. Over the restatement of
+`decl=remote-base`, which lists the control method alone, a mark on `m`,
+`default` or one that forwards, is the same sentence in the list's words.
+A mark for no method beside an impl the block withholds, and a typo over
+a restatement, are `tests/ui`'s. A carrier written before it named what
+it leaves out, beside which such a mark is still the sentence, is not
+modelled: every cell's carrier is written by the crate under test.
 
 Five more values of `path` write `m` in full in the block and mark it
 too, a second item of the name

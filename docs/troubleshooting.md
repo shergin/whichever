@@ -846,33 +846,46 @@ instead. Make the body one `match self`, or end the signature with `;`.
 ### "has no method `purge`, so this mark applies to nothing"
 
 ```text
-error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+error: `Store` has no method `purge`, so this mark applies to nothing; name a method of the trait, or drop the mark
 ```
 
 It points at the name of a marked method in a
 [partial impl block][partial-impl-blocks]. Where a method of the trait
 is a typo away, the sentence ends "did you mean `purge_all`?" instead.
 Over a [restatement][glossary-restatement], it begins "the restatement
-of `Store` lists no method `purge`".
+of `Store` lists no method `purge`". When the trait's crate was built
+with an older `whichever`, it ends:
+
+```text
+a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`
+```
 
 **What it means.** The method has a mark, such as
 `#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants, and the
-trait has no method of that name in this build. A marked method is not
+trait has no method of that name in any build. A marked method is not
 written into the impl as it stands, so rustc would never see the name.
 Without this error, the mark would apply to nothing: its body would be
 lost, and the method you meant would be forwarded. The usual causes are
-a trait that renamed or removed the method, a typo, and a trait method
-under a `#[cfg]` that is off in this build. The impl is still written,
-without the mark, so this error is the only one.
+a trait that renamed or removed the method, and a typo. The impl is
+still written, without the mark, so this error is the only one.
+
+A trait method under a `#[cfg]` that is off in this build is not a
+cause. The [carrier macro][glossary-carrier-macro] names the methods
+each build of the trait leaves out, and a mark for one of them is passed
+over. The exception is a carrier macro written by an older `whichever`:
+it does not name them, so such a mark cannot be told from a misspelt one
+there, and you get the error with the second ending.
 
 **The fix.**
 
 - **A rename or a typo:** write the method's name as the trait has it.
 - **A removed method:** drop the mark.
-- **A trait method under `#[cfg]`:** put the mark under the same
-  `#[cfg]`. When that is a feature of the trait's crate, give your crate
-  a feature that turns it on, `purge = ["service/purge"]`, and put the
-  mark under yours. See [A trait method under `#[cfg]`][partial-impl-blocks-cfg].
+- **The second ending, behind an older carrier macro:** build the
+  trait's crate with this version of `whichever`, or put the mark under
+  the trait method's `#[cfg]`. When that is a feature of the trait's
+  crate, give your crate a feature that turns it on,
+  `purge = ["service/purge"]`, and put the mark under yours. See
+  [A trait method under `#[cfg]`][partial-impl-blocks-cfg].
 - **Over a restatement:** a method the restatement does not list is left
   to the trait's default already, so drop a `#[dispatch(default)]`. For a
   mark that forwards, list the method in the restatement. See

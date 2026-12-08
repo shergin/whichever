@@ -1,7 +1,7 @@
 file: macros/src/implement.rs
-breaks: The sentence on a partial block's mark for a method the trait does not have follows the mark's own `#[cfg]`, so a mark under the `#[cfg]` of a method that build compiles out reports nothing, as `docs/decisions/a-mark-for-no-method-is-a-sentence.md` says.
+breaks: The sentence on a partial block's mark for a method the trait does not have follows the mark's own `#[cfg]`, so a mark under a `#[cfg]` that does not hold reports nothing, as `docs/decisions/a-mark-for-no-method-is-a-sentence.md` and `docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md` say.
 expect: killed
-witness: path=block-default item=cfg-off
+witness: path=block-default-gone-off
 
 find:
             quote_spanned! { *site => #(#cfgs)* #sentence }

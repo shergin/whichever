@@ -124,9 +124,13 @@ impl PartialBlock {
     /// is written when the trait's method of its name is, so a mark that
     /// names no method would be dropped, body and all, where rustc refuses
     /// the same method written in full. The trait is the one this build
-    /// has: a method it declares under a `#[cfg]` that does not hold is not
-    /// in it, and nothing here tells such a method from a name the trait
-    /// never had, so the sentence names the way around. It stands where the
+    /// has. A method it declares under a `#[cfg]` that does not hold is not
+    /// in it, and the carrier names such a method: a mark for one is right,
+    /// has nothing to apply to in this build, and is passed over, so that a
+    /// block marks a method under a feature of the trait's crate without
+    /// knowing whether the feature is on. A carrier written before it named
+    /// them cannot tell such a method from a name the trait never had, and
+    /// its sentence names the way around. A sentence stands where the
     /// mark's own `#[cfg]` holds, as the mark does. A restatement lists the
     /// methods it forwards and cannot see the rest of the real trait, so
     /// its sentence speaks of the list.
@@ -136,6 +140,8 @@ impl PartialBlock {
         trait_ident: &Ident,
     ) -> Vec<(Vec<Attribute>, Error)> {
         let methods = method_names(signatures);
+        // A name may be a typo of a method the trait has in another build.
+        let left_out = signatures.left_out();
         let restated = signatures.remote.is_some();
         let head = |name: &str| {
             if restated {
@@ -149,11 +155,17 @@ impl PartialBlock {
             if methods.contains(name) {
                 continue;
             }
-            let near = closest(name, methods.iter().map(String::as_str));
+            if signatures.compiles_out(name) {
+                continue;
+            }
+            let near = closest(name, methods.iter().chain(&left_out).map(String::as_str));
             for mark in marks {
                 let hint = match (near, restated, mark) {
                     (Some(near), ..) => format!("did you mean `{near}`?"),
-                    (None, false, _) => "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`".to_owned(),
+                    (None, false, _) if signatures.names_what_it_leaves_out() => {
+                        "name a method of the trait, or drop the mark".to_owned()
+                    }
+                    (None, false, _) => "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`".to_owned(),
                     (None, true, BlockMethod::Default { .. }) => "a method it does not list is left to the trait's default without a mark".to_owned(),
                     (None, true, BlockMethod::Forwarded(_)) => {
                         format!("list `{name}` there to forward it")
@@ -615,8 +627,11 @@ mod tests {
         );
     }
 
+    /// The carried `Store` of a carrier that names what it leaves out,
+    /// here nothing.
     fn store(remote: Option<syn::Path>) -> Signatures {
         Signatures {
+            absent: Some(vec![]),
             item: parse_quote! {
                 trait Store {
                     fn get(&self) -> u32;
@@ -641,8 +656,34 @@ mod tests {
             .collect()
     }
 
+    /// The carried `Store` of a carrier that leaves the methods `absent`
+    /// names out of this build.
+    fn store_without(absent: &[&str]) -> Signatures {
+        let absent = absent
+            .iter()
+            .map(|name| Ident::new(name, Span::call_site()))
+            .collect();
+        Signatures {
+            absent: Some(absent),
+            ..store(None)
+        }
+    }
+
+    /// The carried `Store` of a carrier written before carriers named what
+    /// they leave out.
+    fn older_store() -> Signatures {
+        Signatures {
+            absent: None,
+            ..store(None)
+        }
+    }
+
     fn far(name: &str) -> String {
-        format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`")
+        format!("`Store` has no method `{name}`, so this mark applies to nothing; name a method of the trait, or drop the mark")
+    }
+
+    fn far_behind_an_older_carrier(name: &str) -> String {
+        format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`")
     }
 
     #[test]
@@ -718,6 +759,81 @@ mod tests {
             vec![
                 (vec![quote!(#[cfg(unix)]).to_string()], far("wipe")),
                 (vec![quote!(#[cfg(not(unix))]).to_string()], far("wipe")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_for_a_method_the_carrier_leaves_out_is_passed_over() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compact(&self) -> u32;
+                    #[dispatch(*)]
+                    fn vacuum(&self) -> u32;
+                    #[cfg(unix)]
+                    #[dispatch(Disk)]
+                    fn vacuum(&self) -> u32 { 1 }
+                    #[dispatch(*)]
+                    fn wipe(&self) -> u32;
+                }
+            },
+            &store_without(&["compact", "vacuum"]),
+        );
+        assert_eq!(sentences, vec![(vec![], far("wipe"))]);
+    }
+
+    #[test]
+    fn a_name_near_a_method_the_carrier_leaves_out_names_the_method() {
+        // The trait has `compact` in another build, so a mark of a name near
+        // it is a misspelling of it, though this build lacks the method.
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compactt(&self) -> u32;
+                }
+            },
+            &store_without(&["compact"]),
+        );
+        assert_eq!(
+            sentences,
+            vec![(
+                vec![],
+                "`Store` has no method `compactt`, so this mark applies to nothing; did you mean `compact`?".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn behind_an_older_carrier_a_mark_for_no_method_names_the_cfg_way_around() {
+        let sentences = unclaimed(
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(default)]
+                    fn compact(&self) -> u32;
+                    #[cfg(unix)]
+                    #[dispatch(*)]
+                    fn wipe(&self) -> u32;
+                    #[dispatch(*)]
+                    fn gte(&self) -> u32;
+                }
+            },
+            &older_store(),
+        );
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![], far_behind_an_older_carrier("compact")),
+                (
+                    vec![quote!(#[cfg(unix)]).to_string()],
+                    far_behind_an_older_carrier("wipe")
+                ),
+                (
+                    vec![],
+                    "`Store` has no method `gte`, so this mark applies to nothing; did you mean `get`?".to_owned()
+                ),
             ]
         );
     }

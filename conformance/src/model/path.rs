@@ -128,6 +128,8 @@ pub struct Unclaimed {
     pub mark: &'static str,
     /// Whether it has a body for the variants the mark does not name.
     pub body: bool,
+    /// The predicate of the `#[cfg]` the marked method is under, if any.
+    pub cfg: Option<&'static str>,
 }
 
 /// A name the trait under test never had, and no method's typo.
@@ -169,8 +171,13 @@ impl Path {
             unclaimed: None,
             beside: None,
         };
-        let unclaimed = |name, mark, body| PathDescriptor {
-            unclaimed: Some(Unclaimed { name, mark, body }),
+        let unclaimed = |name, mark, body, cfg| PathDescriptor {
+            unclaimed: Some(Unclaimed {
+                name,
+                mark,
+                body,
+                cfg,
+            }),
             ..with(Site::Block, Form::Forwarded, None, false)
         };
         let mark_beside_written = |mark, cfg, own_cfg| PathDescriptor {
@@ -219,10 +226,11 @@ impl Path {
                 unread_cfg: Some("any()"),
                 ..with(Site::Block, Form::Forwarded, None, true)
             },
-            Path::BlockDefaultGone => unclaimed(GONE, "default", false),
-            Path::BlockStarGone => unclaimed(GONE, "*", false),
-            Path::BlockSomeGone => unclaimed(GONE, "A", true),
-            Path::BlockStarTypo => unclaimed(TYPO, "*", false),
+            Path::BlockDefaultGone => unclaimed(GONE, "default", false, None),
+            Path::BlockStarGone => unclaimed(GONE, "*", false, None),
+            Path::BlockSomeGone => unclaimed(GONE, "A", true, None),
+            Path::BlockStarTypo => unclaimed(TYPO, "*", false, None),
+            Path::BlockDefaultGoneOff => unclaimed(GONE, "default", false, Some("any()")),
             Path::BlockDefaultUnconditional => PathDescriptor {
                 follows_cfg: false,
                 ..with(Site::Block, Form::Default, Some("default"), true)

@@ -1,7 +1,11 @@
 # A mark for no method is a sentence
 
-Status: accepted, 2026-12-07. Serves rules 1 and 4 of the
-[vision](../vision.md), the output is the hand's and a limit is one
+Status: accepted, 2026-12-07. Its answer for a method the trait compiles
+out, that the mark is reported unless it is under the method's `#[cfg]`,
+was superseded the same day by
+[The carrier names the methods a build leaves out](the-carrier-names-the-methods-a-build-leaves-out.md),
+when the condition below was met; the rest stands. Serves rules 1 and 4 of
+the [vision](../vision.md), the output is the hand's and a limit is one
 sentence on the item. Reopen when a surveyed project marks, in a partial
 impl block, a method that another crate's trait has under a feature of
 that crate, and cannot write the mark the way the sentence names.

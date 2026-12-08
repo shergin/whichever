@@ -5,6 +5,13 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- The carrier macro that `#[dispatchable]` leaves next to a trait now
+  names the methods each build of the trait leaves out under a `#[cfg]`.
+  A partial impl block reads the names to tell a mark for such a method
+  from a misspelt one. An older `whichever` in the build skips what it
+  does not know, so nothing breaks across versions.
+  `docs/what-is-generated.md`, `docs/compatibility.md`,
+  `docs/glossary.md` and the crate docs say so.
 - A mark in a partial impl block beside a method of the same name written
   in full, `#[dispatch(default)]`, `#[dispatch(*)]` or a list of
   variants, under a `#[cfg]` or not, where the written method has no
@@ -38,32 +45,37 @@ changes are expected and listed without apology.
   rustc's E0200. `docs/partial-impl-blocks.md` and the crate docs say
   that the block for an `unsafe trait` is an `unsafe impl`. One snapshot
   is new, and none changed.
-- A mark in a partial impl block on a name the trait does not have,
+- A mark in a partial impl block on a name the trait has in no build,
   `#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants, with a
   body or without one, now gets an error on the method's name: "`Store`
-  has no method `purge`, so this mark applies to nothing; a method under
-  a `#[cfg]` that does not hold in this build takes its mark under the
-  same `#[cfg]`", or "did you mean `purge_all`?" where a method is a typo
-  away (#63). The mark used to be ignored without a word: a body was
-  dropped, and the method it was meant for was forwarded. A read-only
-  wrapper that kept `purge` at the trait's default with
-  `#[dispatch(default)] fn purge(..);` started passing the call on when
-  the trait renamed `purge` to `purge_all`, where the same method written
-  in full is rustc's E0407. The impl is still written, without the mark,
-  so the error is the only one, and it follows the mark's own `#[cfg]`.
-  This breaks a mark written without a `#[cfg]` for a trait method under
-  one: it built in every build, and now gets the error in the builds
-  that compile the method out. Put the mark under the trait method's
-  `#[cfg]`; for a feature of the trait's crate, under a feature of your
-  own that turns that one on. Over a restatement, the trait is the list
-  the restatement gives: `#[dispatch(default)]` for a method it does not
-  list gets "a method it does not list is left to the trait's default
-  without a mark", and a mark that forwards gets "list `second` there to
-  forward it", where `#[dispatch(*)]` used to be accepted and the method
-  was not forwarded. The decision record "A mark for no method is a
-  sentence" has the reasons, and `docs/partial-impl-blocks.md`,
+  has no method `purge`, so this mark applies to nothing; name a method
+  of the trait, or drop the mark", or "did you mean `purge_all`?" where a
+  method is a typo away (#63). The mark used to be ignored without a
+  word: a body was dropped, and the method it was meant for was
+  forwarded. A read-only wrapper that kept `purge` at the trait's default
+  with `#[dispatch(default)] fn purge(..);` started passing the call on
+  when the trait renamed `purge` to `purge_all`, where the same method
+  written in full is rustc's E0407. The impl is still written, without
+  the mark, so the error is the only one, and it follows the mark's own
+  `#[cfg]`. A mark written without a `#[cfg]` for a trait method under
+  one is still right: where the method is compiled out, the mark is
+  passed over, since the carrier macro names the methods each build
+  leaves out. For that, the trait's crate has to be built with this
+  version. Behind a carrier macro written by an older `whichever`, such
+  a mark cannot be told from a misspelt one and gets the error, ending
+  "a method under a `#[cfg]` that does not hold in this build takes its
+  mark under the same `#[cfg]`, until the trait's crate is built with
+  this `whichever`"; there, put the mark under the trait method's
+  `#[cfg]`, or rebuild the trait's crate. Over a restatement, the trait
+  is the list the restatement gives: `#[dispatch(default)]` for a method
+  it does not list gets "a method it does not list is left to the trait's
+  default without a mark", and a mark that forwards gets "list `second`
+  there to forward it", where `#[dispatch(*)]` used to be accepted and
+  the method was not forwarded. The decision records "A mark for no method is a
+  sentence" and "The carrier names the methods a build leaves out" have
+  the reasons, and `docs/partial-impl-blocks.md`,
   `docs/restatements.md`, `docs/structs.md`, `docs/limits.md`,
-  `docs/troubleshooting.md` and the crate docs say so. Seven snapshots
+  `docs/troubleshooting.md` and the crate docs say so. Eight snapshots
   are new, and none changed.
 - A dispatch struct's field that names a trait a typo away from one the
   struct's attribute or a partial impl block implements, where no field

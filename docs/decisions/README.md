@@ -61,6 +61,9 @@ the planning notes, the note holds the long form and the record names it.
   the same answer for a mark in a partial impl block
 - [A mark beside the written method is a sentence](a-mark-beside-the-written-method-is-a-sentence.md),
   completing the one above
+- [The carrier names the methods a build leaves out](the-carrier-names-the-methods-a-build-leaves-out.md),
+  superseding the answer of "A mark for no method is a sentence" for a
+  method the trait compiles out
 - [A borrow a shared pointer cannot lend is a sentence](a-borrow-a-shared-pointer-cannot-lend-is-a-sentence.md)
 - [Under `*`, a method's body holds the enum's own arms](under-star-a-methods-body-holds-the-enums-own-arms.md)
 - [Three pages ship in the crate docs](three-pages-ship-in-the-crate-docs.md)

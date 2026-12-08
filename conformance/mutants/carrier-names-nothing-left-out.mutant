@@ -1,0 +1,11 @@
+file: macros/src/protocol.rs
+breaks: The carrier names the methods its definition leaves out, so a partial block's mark without a `#[cfg]` for a method the trait compiles out is passed over, as `docs/decisions/the-carrier-names-the-methods-a-build-leaves-out.md` says.
+expect: killed
+witness: path=block-default-unconditional item=cfg-off
+witness: path=block-default-unconditional item=cfg-off home=crate
+
+find:
+        let provided = (!provided.is_empty()).then(|| quote!(provided { #(#provided),* }));
+replace:
+        let provided = (!provided.is_empty()).then(|| quote!(provided { #(#provided),* }));
+        let absent: &[Ident] = &absent[..0];

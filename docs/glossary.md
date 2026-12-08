@@ -91,8 +91,9 @@ Boxed(Box<Square>),
 ## Carrier macro
 
 The hidden `macro_rules!` macro that `#[dispatchable]` leaves next to the
-trait. It holds the trait's signatures and the attributes the generated
-items carry, and nothing else: no default body, no doc comment, no bound.
+trait. It holds the trait's signatures, the attributes the generated
+items carry and the names of the methods a build of the trait leaves
+out, and nothing else: no default body, no doc comment, no bound.
 It has the trait's name, so `use shapes::Shape;` imports both, and that
 is how an enum in another crate reaches the trait. For a `pub` trait it
 is exported at the crate root. See [Compatibility][compatibility].

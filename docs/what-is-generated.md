@@ -423,6 +423,13 @@ combination of the trait's distinct `cfg` predicates, each copy under its
 own `cfg`. So the generated item exists exactly when the trait's item
 does, in a build of the trait's crate.
 
+Each copy also names the methods its build of the trait leaves out. That
+is so a [partial impl block](partial-impl-blocks.md) can mark a method
+under a feature without knowing whether the feature is on: the mark
+applies where the method is, and is passed over where it is not. Only
+methods are named, not associated types or consts. See
+[A trait method under `#[cfg]`](partial-impl-blocks.md#a-trait-method-under-cfg).
+
 ### `#[cfg]` on variants
 
 A `#[cfg]` on a variant is copied onto that variant's arms, and decided

@@ -129,8 +129,7 @@ pub enum Limit {
     /// A partial block's mark on a restated trait's method the
     /// restatement does not list.
     MarkForUnlistedMethod,
-    /// A partial block's mark on a method the trait does not have in the
-    /// build the mark is in.
+    /// A partial block's mark on a method the trait has in no build.
     MarkForNoMethod,
     /// A partial block's mark beside a method of its name the block writes
     /// in full without a `#[cfg]`.
@@ -657,10 +656,11 @@ impl Limit {
                 "a method it does not list is left to the trait's default without a mark",
                 false,
             ),
-            Limit::MarkForNoMethod => (
-                "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`",
-                false,
-            ),
+            // A method the trait has in another build is named by its
+            // carrier and passed over, so a name that reaches the sentence
+            // is in no build of the trait
+            // (the-carrier-names-the-methods-a-build-leaves-out.md).
+            Limit::MarkForNoMethod => ("name a method of the trait, or drop the mark", false),
             Limit::MarkBesideWritten => (
                 "drop the mark or the method, or put the method under a `#[cfg]` the mark is not under",
                 false,

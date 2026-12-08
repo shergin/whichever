@@ -57,6 +57,9 @@ Where it lives depends on the trait's visibility:
 What it holds:
 
 - the trait's signatures, and the attributes the generated items carry;
+- the names of the methods that this build of the trait leaves out under
+  a `#[cfg]`, so that a partial impl block can tell a mark for such a
+  method from a misspelt one;
 - and nothing else: no default body, no doc comment, no bound.
 
 The fine print:

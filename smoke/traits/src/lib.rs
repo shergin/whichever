@@ -152,6 +152,79 @@ impl Gated for Gate {
     }
 }
 
+/// A trait with methods under `more`, a feature of this crate alone that is
+/// off unless a build turns it on: `smoke-enums` marks them in a partial
+/// block without a `#[cfg]`, and builds with the feature on and off.
+#[dispatchable]
+pub trait Tiered {
+    /// Always there.
+    fn base(&self) -> u32;
+    /// There under `more`, with a default.
+    #[cfg(feature = "more")]
+    fn bonus(&self) -> u32 {
+        0
+    }
+    /// There under `more`.
+    #[cfg(feature = "more")]
+    fn rank(&self) -> u32;
+    /// There under `more`.
+    #[cfg(feature = "more")]
+    fn level(&self) -> u32;
+}
+
+/// Whether this crate is built with `more`, and `Tiered` has the methods
+/// under it.
+pub const MORE: bool = cfg!(feature = "more");
+
+/// Returns what `value` answers for the methods of `Tiered` under `more`,
+/// `bonus`, `rank` and `level` in that order, in a build that has them.
+pub fn tiers<T: Tiered>(value: &T) -> Option<[u32; 3]> {
+    #[cfg(feature = "more")]
+    let answers = Some([value.bonus(), value.rank(), value.level()]);
+    #[cfg(not(feature = "more"))]
+    let answers = {
+        let _ = value;
+        None
+    };
+    answers
+}
+
+impl Tiered for Gate {
+    fn base(&self) -> u32 {
+        self.0
+    }
+    #[cfg(feature = "more")]
+    fn bonus(&self) -> u32 {
+        10
+    }
+    #[cfg(feature = "more")]
+    fn rank(&self) -> u32 {
+        20
+    }
+    #[cfg(feature = "more")]
+    fn level(&self) -> u32 {
+        30
+    }
+}
+
+impl Tiered for u32 {
+    fn base(&self) -> u32 {
+        *self
+    }
+    #[cfg(feature = "more")]
+    fn bonus(&self) -> u32 {
+        11
+    }
+    #[cfg(feature = "more")]
+    fn rank(&self) -> u32 {
+        21
+    }
+    #[cfg(feature = "more")]
+    fn level(&self) -> u32 {
+        31
+    }
+}
+
 /// An enum with no attribute at all, which `smoke-enums` restates and
 /// forwards a trait of its own over.
 pub enum Either<L, R> {

@@ -23,9 +23,41 @@ pub(crate) struct Signatures {
     /// The methods the trait gives a default body, as a carrier that leaves
     /// the bodies behind names them.
     pub(crate) provided: Vec<Ident>,
+    /// The methods the trait has in other builds and not in this one, each
+    /// under a `#[cfg]` that does not hold where the carrier was compiled,
+    /// as a carrier that names them says; `None` from a carrier written
+    /// before it did, which says nothing of them.
+    pub(crate) absent: Option<Vec<Ident>>,
 }
 
 impl Signatures {
+    /// Returns whether the trait has a method `name` in another build and
+    /// not in this one. A name a block gives for such a method is right,
+    /// and has nothing to apply to here.
+    pub(crate) fn compiles_out(&self, name: &str) -> bool {
+        self.absent
+            .as_ref()
+            .is_some_and(|absent| absent.iter().any(|method| method == name))
+    }
+
+    /// Returns the names of the methods the carrier says it leaves out,
+    /// which a misspelt name may have meant as well as a method of this
+    /// build.
+    pub(crate) fn left_out(&self) -> Vec<String> {
+        self.absent
+            .iter()
+            .flatten()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    /// Returns whether the carrier names the methods it leaves out, so that
+    /// a name that is neither a method nor one of those is a name the trait
+    /// has in no build.
+    pub(crate) fn names_what_it_leaves_out(&self) -> bool {
+        self.absent.is_some()
+    }
+
     /// Returns the path the impl is written for: a restated trait's real
     /// path, with the generic arguments the subject named on the
     /// declaration's path, or the path named.
@@ -165,6 +197,7 @@ mod tests {
             },
             remote,
             provided: vec![parse_quote!(name)],
+            absent: None,
         }
     }
 
@@ -212,6 +245,41 @@ mod tests {
         assert!(!required.has_default() && !required.may_be_left_to_default());
         assert!(!unseen.has_default() && unseen.may_be_left_to_default());
         assert_eq!(given.ident(), "sides");
+    }
+
+    #[test]
+    fn a_carrier_that_names_what_it_leaves_out_tells_a_method_compiled_out() {
+        let mut current = signatures(None);
+        current.absent = Some(vec![parse_quote!(compact), parse_quote!(vacuum)]);
+        assert!(current.names_what_it_leaves_out());
+        assert!(current.compiles_out("compact"));
+        assert!(current.compiles_out("vacuum"));
+        assert_eq!(current.left_out(), vec!["compact", "vacuum"]);
+        assert!(
+            !current.compiles_out("area"),
+            "a method of this build is not left out"
+        );
+        assert!(
+            !current.compiles_out("purge"),
+            "a name the trait has in no build is not left out"
+        );
+    }
+
+    #[test]
+    fn an_empty_segment_still_names_what_it_leaves_out() {
+        let mut current = signatures(None);
+        current.absent = Some(vec![]);
+        assert!(current.names_what_it_leaves_out());
+        assert!(!current.compiles_out("compact"));
+    }
+
+    #[test]
+    fn an_older_carrier_says_nothing_of_what_it_leaves_out() {
+        let older = signatures(None);
+        assert!(!older.names_what_it_leaves_out());
+        assert!(!older.compiles_out("compact"));
+        assert!(!older.compiles_out("area"));
+        assert!(older.left_out().is_empty());
     }
 
     #[test]

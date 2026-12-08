@@ -380,10 +380,16 @@ axis! {
         /// The same with `#[dispatch(*)] fn mm(..);`, a typo away from `m`,
         /// which the sentence asks about.
         BlockStarTypo = "block-star-typo",
+        /// The same `#[dispatch(default)] fn purge(..);` under
+        /// `#[cfg(any())]`, a `cfg` that does not hold: the mark is in no
+        /// build, and so is its sentence, so the cell forwards as `block`
+        /// does (a-mark-for-no-method-is-a-sentence.md).
+        BlockDefaultGoneOff = "block-default-gone-off",
         /// `#[dispatch(default)] fn m(..);` without the `#[cfg]` the trait
         /// method is under: where that `cfg` does not hold, the mark is
-        /// for a method this build's trait does not have, and is the
-        /// sentence (a-mark-for-no-method-is-a-sentence.md).
+        /// for a method the carrier names as one this build leaves out, so
+        /// it is passed over and the cell forwards as `block` does
+        /// (the-carrier-names-the-methods-a-build-leaves-out.md).
         BlockDefaultUnconditional = "block-default-unconditional",
         /// The block writes `m` itself and also holds
         /// `#[dispatch(default)] fn m(..);`: the method written without a

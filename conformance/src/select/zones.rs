@@ -331,9 +331,9 @@ pub const ZONES: &[Zone] = &[
     },
     Zone {
         name: "unclaimed-marks",
-        summary: "a partial block's mark for a method the trait does not have, `default`, `*` and a variant with a body on a name it never had, `*` on a typo, and `default` without the `#[cfg]` of a method compiled out, over a few subjects and their variants, in the trait's module and in another crate",
+        summary: "a partial block's mark for a method the trait does not have, `default`, `*` and a variant with a body on a name it never had, `*` on a typo, `default` on a name it never had under a `#[cfg]` that does not hold, and `default` without the `#[cfg]` of a method compiled out, which is passed over, over a few subjects and their variants, in the trait's module and in another crate",
         vary: &[
-            ("path", &["block-default-gone", "block-star-gone", "block-some-gone", "block-star-typo", "block-default-unconditional"]),
+            ("path", &["block-default-gone", "block-star-gone", "block-some-gone", "block-star-typo", "block-default-gone-off", "block-default-unconditional"]),
             ("item", &["none", "cfg-off"]),
             ("s0", &["plain", "deref-box", "struct", "struct-named"]),
             ("s1", &["none", "plain", "unit"]),

@@ -395,6 +395,9 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
     // never compiled.
     if let Some(unclaimed) = context.path.unclaimed {
         writer.anchor(Anchor::BlockMethod.name());
+        if let Some(predicate) = unclaimed.cfg {
+            writer.line(format!("#[cfg({predicate})]"));
+        }
         writer.line(format!("#[dispatch({})]", unclaimed.mark));
         let signature = context.signature_with(Site::Impl, context.node, unclaimed.name);
         writer.anchor(Anchor::BlockSignature.name());

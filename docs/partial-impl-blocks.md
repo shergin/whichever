@@ -128,8 +128,8 @@ There are three other marks:
 ### A mark names a method the trait has
 
 Every mark names a method of the trait: `default`, `*` or a list of
-variants, with a body or without one. A mark on any other name is an
-error on the method's name:
+variants, with a body or without one. A mark on a name the trait has in
+no build is an error on the method's name:
 
 ```text
 error: `Store` has no method `purge_al`, so this mark applies to nothing; did you mean `purge_all`?
@@ -151,9 +151,16 @@ The fine print:
 
 - **"Did you mean"** comes when a method of the trait is one edit away
   from the name, or two edits between names of five letters or more.
-- **With no close name**, the error names the other common cause: a
-  trait method under a `#[cfg]` that is off in this build. See
+- **With no close name**, the error ends "name a method of the trait,
+  or drop the mark".
+- **A trait method under a `#[cfg]` that is off in this build** is not
+  an error. The [carrier macro](glossary.md#carrier-macro) names the
+  methods each build of the trait leaves out, so a mark for one of them
+  is passed over in that build without a word. See
   [A trait method under `#[cfg]`](#a-trait-method-under-cfg).
+- **Behind a carrier macro written by an older `whichever`**, a mark for
+  a method that is compiled out is the error, with its own ending. See
+  [Behind an older carrier macro](#behind-an-older-carrier-macro).
 - **Over a restatement**, the trait is the list the restatement gives,
   and the error speaks of that list. See
   [Marks in a block over a restatement](restatements.md#marks-in-a-block-over-a-restatement).
@@ -385,8 +392,8 @@ you see depends on the mark:
 
 ### A trait method under `#[cfg]`
 
-When the trait's method is under a `#[cfg]`, put its mark under the same
-`#[cfg]`:
+When the trait's method is under a `#[cfg]`, write its mark as it is,
+without a `#[cfg]`:
 
 ```rust
 #[whichever::dispatchable]
@@ -400,38 +407,83 @@ pub trait Store {
 
 #[whichever::dispatch]
 impl Store for ReadOnly {
-    #[cfg(feature = "purge")]
     #[dispatch(default)]
     fn purge(&self) -> Result<(), String>;
 }
 ```
 
-The block reads the trait of this build. In a build where the feature is
-off, the trait has no `purge`, so a mark for it names nothing and is an
-error (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
-Under the same `#[cfg]`, the mark is in every build that has the method
-and in no build that lacks it. A hand-written `purge` needs the same
-`#[cfg]` too, or rustc gives E0407 in the builds without the method.
+In a build where the feature is on, the trait has `purge`, and the mark
+keeps it at the trait's default. In a build where the feature is off,
+the trait has no `purge`, and the mark is passed over without an error.
+
+The reason is that the [carrier macro](glossary.md#carrier-macro) names
+the methods each build of the trait leaves out. So the block can tell a
+mark for `purge` from a misspelt name, and you do not have to know
+whether the feature is on.
+
+A method you write in full is different. It is emitted as you wrote it,
+so it needs the trait method's `#[cfg]`, as in any hand-written impl.
+Without it, rustc gives E0407, "method `purge` is not a member of trait
+`Store`", in the builds without the method:
+
+```rust
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    #[cfg(feature = "purge")]
+    fn purge(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+```
+
+The fine print:
+
+- **A mark under a `#[cfg]` of its own still works.** It is in the block
+  only where its `#[cfg]` holds, as
+  [Marks under `#[cfg]`](#marks-under-cfg) describes. Under the trait
+  method's own `#[cfg]`, it is in every build that has the method and in
+  no build that lacks it. For a feature of another crate, though, it is
+  the wrong tool; see the next section.
+- **Only methods are named this way.** The carrier macro does not name
+  the associated types and consts a build leaves out.
 
 #### A feature of the trait's crate
 
 When the trait is in another crate, say `service`, its
 `#[cfg(feature = "purge")]` is a feature of `service`, and your crate
-cannot test it. Give your crate a feature of its own that turns that one
-on, and put the mark under yours, as you would a hand-written override:
+cannot test it. Write the mark without a `#[cfg]`, as in the example
+above. It is right whether the feature is on or off.
 
-```toml
-[features]
-purge = ["service/purge"]
+Do not put the mark under a feature of your own crate that turns that
+one on, such as `purge = ["service/purge"]`. The reason is that Cargo
+unifies features across a build. If some other crate in the build turns
+on `service/purge` alone, the trait has `purge`, but your feature is
+off. Your mark is then compiled out, and `purge` is forwarded instead of
+kept at the default. A mark without a `#[cfg]` is right in that build
+too.
+
+A method you write in full still needs a `#[cfg]` your crate can test.
+There, give your crate a feature that turns on `service/purge`, and put
+the method under yours, as you would for a hand-written override.
+
+#### Behind an older carrier macro
+
+This needs the trait's crate to be built with a `whichever` that writes
+the names: this version or a later one. A carrier macro written by an
+older `whichever` does not hold them. Then a mark for a method that is
+compiled out cannot be told from a misspelt one, and it is the error:
+
+```text
+error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`
 ```
 
-One case this leaves open. If some other crate in the build turns on
-`service/purge` alone, the trait has `purge`, but your feature is off.
-Then your mark is compiled out, and `purge` is forwarded. A wrapper that
-has to keep such a method at the trait's default whatever the rest of the
-build does should depend on the feature outright, with
-`features = ["purge"]` on the `service` dependency, and write the mark
-without a `#[cfg]`.
+There you have two ways around it:
+
+- Put the mark under the trait method's `#[cfg]`. For a feature of
+  another crate, that is a feature of your own that turns it on,
+  `purge = ["service/purge"]`, with the gap the section above describes.
+- Build the trait's crate with this version of `whichever` or a later
+  one.
 
 ## Attributes on the methods
 
@@ -523,8 +575,11 @@ These items give an error in the block:
 - **A mark with an inherent method's option**, such as `call`.
 - **A second mark on a method that already has one.**
 - **`#[dispatch(default)]` on a method with a body.**
-- **A mark on a name the trait does not have**
+- **A mark on a name the trait has in no build**
   (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
+  A mark for a method the trait has under a `#[cfg]` that is off in this
+  build is not on this list: it is passed over (see
+  [A trait method under `#[cfg]`](#a-trait-method-under-cfg)).
 - **A mark beside a method of its name written in full**, where the
   method has no `#[cfg]`, or has the very same `#[cfg]` as a
   `#[dispatch(default)]`
@@ -536,8 +591,7 @@ Where it is off, the item is not in the block, as it would not be in a
 hand-written one. The block is read without it, so the method a macro
 would have written, or the method the item names, is forwarded. For a
 mark on a name the trait does not have, there is then nothing to report
-and nothing to forward. That is why a mark under the trait method's own
-`#[cfg]` never gives the error.
+and nothing to forward.
 
 ## Call the payloads from a method you wrote
 

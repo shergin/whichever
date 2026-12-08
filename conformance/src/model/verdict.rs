@@ -453,20 +453,28 @@ fn unread(cell: &Cell) -> Option<Verdict> {
 }
 
 /// A partial block's mark for a method the trait does not have, or `None`
-/// where every mark the block holds names one. "A mark names a method the
-/// trait has in the build the mark is in. One that does not is one
-/// sentence on the method's name, with the closest name where one is a
-/// typo away, and the impl is written without the mark, so the sentence
-/// stands alone" (a-mark-for-no-method-is-a-sentence.md). The cell is
-/// therefore judged as a block silent about `m`, the sentence added.
+/// where every mark the block holds names one. "A mark or a listed name
+/// for such a method", one the carrier names as left out of this build,
+/// "is right, has nothing to apply to in that build, and is passed over
+/// without a word. A name that is neither a method of this build nor one
+/// the carrier leaves out is in no build of the trait, and is the
+/// sentence" (the-carrier-names-the-methods-a-build-leaves-out.md), on the
+/// method's name, with the closest name where one is a typo away, "and the
+/// impl is written without the mark, so the sentence stands alone"
+/// (a-mark-for-no-method-is-a-sentence.md). The cell is therefore judged
+/// as a block silent about `m`, the sentence added where there is one.
 ///
-/// The trait is the one this build has: a mark for `m` without the
-/// `#[cfg]` the trait method is under names nothing where that `cfg` does
-/// not hold, while a mark under it is in no such build, which `cfg-off`
-/// beside `block-default` keeps passing. "Over a restatement the trait is
-/// the list the restatement gives", so a mark on `m` beside a restatement
-/// that lists the control method alone is the sentence in the list's
-/// words, as `#[dispatch(default)]` or as a mark that forwards.
+/// A mark for `m` without the `#[cfg]` the trait method is under is for a
+/// method the carrier leaves out where that `cfg` does not hold, and is
+/// passed over there; a mark under it is in no such build. Either way
+/// `cfg-off` forwards as `block` does. "What a mark under its own `#[cfg]`
+/// does is as it was: it is in the block where the `#[cfg]` holds, and so
+/// is what there is to say about it", so a name the trait never had,
+/// marked under a `cfg` that does not hold, says nothing. "Over a
+/// restatement the trait is the list the restatement gives", so a mark on
+/// `m` beside a restatement that lists the control method alone is the
+/// sentence in the list's words, as `#[dispatch(default)]` or as a mark
+/// that forwards.
 ///
 /// A name the trait never had and a typo of `m` are crossed with the
 /// subject, its variants and the trait's home alone, over the
@@ -534,6 +542,16 @@ fn unclaimed(cell: &Cell) -> Option<Verdict> {
         path: Path::Block,
         ..*cell
     };
+    // `any()` is the model's `cfg` that does not hold. A mark for `m`
+    // outside a restatement is for a method this build leaves out, which
+    // the carrier names.
+    let reported = match path.unclaimed {
+        Some(unclaimed) => unclaimed.cfg != Some("any()"),
+        None => unlisted,
+    };
+    if !reported {
+        return Some(verdict(&silent));
+    }
     let expected = Expected {
         limit,
         anchor: Anchor::BlockSignature,
