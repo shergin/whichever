@@ -1,0 +1,11 @@
+error: `Store` has no method `compact`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method_under_cfg.rs:36:8
+   |
+36 |     fn compact(&self) -> u32;
+   |        ^^^^^^^
+
+error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method_under_cfg.rs:44:8
+   |
+44 |     fn purge(&self) -> u32;
+   |        ^^^^^

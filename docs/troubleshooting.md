@@ -843,6 +843,41 @@ method from it. See [Code around the `match`][inherent-methods-around-the-match]
 A body with no `match self` at all gets "its body would never run"
 instead. Make the body one `match self`, or end the signature with `;`.
 
+### "has no method `purge`, so this mark applies to nothing"
+
+```text
+error: `Store` has no method `purge`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+```
+
+It points at the name of a marked method in a
+[partial impl block][partial-impl-blocks]. Where a method of the trait
+is a typo away, the sentence ends "did you mean `purge_all`?" instead.
+Over a [restatement][glossary-restatement], it begins "the restatement
+of `Store` lists no method `purge`".
+
+**What it means.** The method has a mark, such as
+`#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants, and the
+trait has no method of that name in this build. A marked method is not
+written into the impl as it stands, so rustc would never see the name.
+Without this error, the mark would apply to nothing: its body would be
+lost, and the method you meant would be forwarded. The usual causes are
+a trait that renamed or removed the method, a typo, and a trait method
+under a `#[cfg]` that is off in this build. The impl is still written,
+without the mark, so this error is the only one.
+
+**The fix.**
+
+- **A rename or a typo:** write the method's name as the trait has it.
+- **A removed method:** drop the mark.
+- **A trait method under `#[cfg]`:** put the mark under the same
+  `#[cfg]`. When that is a feature of the trait's crate, give your crate
+  a feature that turns it on, `purge = ["service/purge"]`, and put the
+  mark under yours. See [A trait method under `#[cfg]`][partial-impl-blocks-cfg].
+- **Over a restatement:** a method the restatement does not list is left
+  to the trait's default already, so drop a `#[dispatch(default)]`. For a
+  mark that forwards, list the method in the restatement. See
+  [Marks in a block over a restatement][restatements-marks].
+
 ### Other errors on a trait method
 
 The other one-sentence errors on a method, about `Self` in a return
@@ -1193,12 +1228,14 @@ reproduces the error helps most.
 [options-name-value]: options.md#name--value-override-an-associated-const
 [partial-impl-blocks]: partial-impl-blocks.md
 [partial-impl-blocks-call]: partial-impl-blocks.md#call-the-payloads-from-a-method-you-wrote
+[partial-impl-blocks-cfg]: partial-impl-blocks.md#a-trait-method-under-cfg
 [partial-impl-blocks-header]: partial-impl-blocks.md#the-impl-header
 [partial-impl-blocks-names]: partial-impl-blocks.md#which-names-must-be-in-scope
 [restatements]: restatements.md
 [restatements-any-trait]: restatements.md#restate-any-other-trait
 [restatements-boxed-iterators]: restatements.md#self-sized-and-boxed-iterators
 [restatements-enums]: restatements.md#enums-from-other-crates
+[restatements-marks]: restatements.md#marks-in-a-block-over-a-restatement
 [restatements-provided-methods]: restatements.md#list-the-provided-methods-a-payload-overrides
 [routes]: routes.md
 [structs]: structs.md

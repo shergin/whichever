@@ -1,0 +1,17 @@
+error: the restatement of `Thing` lists no method `second`, so this mark applies to nothing; a method it does not list is left to the trait's default without a mark
+  --> tests/ui/block_mark_for_a_method_a_restatement_does_not_list.rs:38:8
+   |
+38 |     fn second(&self) -> u32;
+   |        ^^^^^^
+
+error: the restatement of `Thing` lists no method `third`, so this mark applies to nothing; list `third` there to forward it
+  --> tests/ui/block_mark_for_a_method_a_restatement_does_not_list.rs:41:8
+   |
+41 |     fn third(&self) -> u32;
+   |        ^^^^^
+
+error: the restatement of `Thing` lists no method `frist`, so this mark applies to nothing; did you mean `first`?
+  --> tests/ui/block_mark_for_a_method_a_restatement_does_not_list.rs:44:8
+   |
+44 |     fn frist(&self) -> u32;
+   |        ^^^^^

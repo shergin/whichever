@@ -57,7 +57,30 @@ pub struct PathDescriptor {
     /// `#[cfg]`. [..] Where the `cfg` is off, the block is read without the
     /// item and forwards as usual" (limits.md).
     pub unread_cfg: Option<&'static str>,
+    /// Whether the block's mark on `m`, or the method it writes, is under
+    /// the trait method's own `#[cfg]`, as a hand writes the item.
+    pub follows_cfg: bool,
+    /// A mark the block holds for a method the trait does not have, beside
+    /// what it says about `m`, if any.
+    pub unclaimed: Option<Unclaimed>,
 }
+
+/// A marked method of a partial block whose name the trait does not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unclaimed {
+    /// The method's name.
+    pub name: &'static str,
+    /// The `#[dispatch(..)]` it carries.
+    pub mark: &'static str,
+    /// Whether it has a body for the variants the mark does not name.
+    pub body: bool,
+}
+
+/// A name the trait under test never had, and no method's typo.
+pub const GONE: &str = "purge";
+
+/// A name one edit from the method under test, `m`.
+pub const TYPO: &str = "mm";
 
 /// The mark of a method that names two fields of a struct, the held field
 /// first and the label second.
@@ -88,6 +111,12 @@ impl Path {
             invocation: false,
             bodiless: false,
             unread_cfg: None,
+            follows_cfg: true,
+            unclaimed: None,
+        };
+        let unclaimed = |name, mark, body| PathDescriptor {
+            unclaimed: Some(Unclaimed { name, mark, body }),
+            ..with(Site::Block, Form::Forwarded, None, false)
         };
         match self {
             Path::Attribute => with(Site::Attribute, Form::Forwarded, None, false),
@@ -125,6 +154,14 @@ impl Path {
                 bodiless: true,
                 unread_cfg: Some("any()"),
                 ..with(Site::Block, Form::Forwarded, None, true)
+            },
+            Path::BlockDefaultGone => unclaimed(GONE, "default", false),
+            Path::BlockStarGone => unclaimed(GONE, "*", false),
+            Path::BlockSomeGone => unclaimed(GONE, "A", true),
+            Path::BlockStarTypo => unclaimed(TYPO, "*", false),
+            Path::BlockDefaultUnconditional => PathDescriptor {
+                follows_cfg: false,
+                ..with(Site::Block, Form::Default, Some("default"), true)
             },
         }
     }

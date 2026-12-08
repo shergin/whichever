@@ -5,6 +5,33 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A mark in a partial impl block on a name the trait does not have,
+  `#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants, with a
+  body or without one, now gets an error on the method's name: "`Store`
+  has no method `purge`, so this mark applies to nothing; a method under
+  a `#[cfg]` that does not hold in this build takes its mark under the
+  same `#[cfg]`", or "did you mean `purge_all`?" where a method is a typo
+  away (#63). The mark used to be ignored without a word: a body was
+  dropped, and the method it was meant for was forwarded. A read-only
+  wrapper that kept `purge` at the trait's default with
+  `#[dispatch(default)] fn purge(..);` started passing the call on when
+  the trait renamed `purge` to `purge_all`, where the same method written
+  in full is rustc's E0407. The impl is still written, without the mark,
+  so the error is the only one, and it follows the mark's own `#[cfg]`.
+  This breaks a mark written without a `#[cfg]` for a trait method under
+  one: it built in every build, and now gets the error in the builds
+  that compile the method out. Put the mark under the trait method's
+  `#[cfg]`; for a feature of the trait's crate, under a feature of your
+  own that turns that one on. Over a restatement, the trait is the list
+  the restatement gives: `#[dispatch(default)]` for a method it does not
+  list gets "a method it does not list is left to the trait's default
+  without a mark", and a mark that forwards gets "list `second` there to
+  forward it", where `#[dispatch(*)]` used to be accepted and the method
+  was not forwarded. The decision record "A mark for no method is a
+  sentence" has the reasons, and `docs/partial-impl-blocks.md`,
+  `docs/restatements.md`, `docs/structs.md`, `docs/limits.md`,
+  `docs/troubleshooting.md` and the crate docs say so. Seven snapshots
+  are new, and none changed.
 - A dispatch struct's field that names a trait a typo away from one the
   struct's attribute or a partial impl block implements, where no field
   names that trait, now gets an error on the field: "`YoutubeUrAlg` on

@@ -1,0 +1,17 @@
+error: `Store` has no method `purge_al`, so this mark applies to nothing; did you mean `purge_all`?
+  --> tests/ui/block_mark_misspelt.rs:31:8
+   |
+31 |     fn purge_al(&self) -> u32;
+   |        ^^^^^^^^
+
+error: `Store` has no method `flsh`, so this mark applies to nothing; did you mean `flush`?
+  --> tests/ui/block_mark_misspelt.rs:34:8
+   |
+34 |     fn flsh(&self) -> u32;
+   |        ^^^^
+
+error: `Store` has no method `purg_al`, so this mark applies to nothing; did you mean `purge_all`?
+  --> tests/ui/block_mark_misspelt.rs:37:8
+   |
+37 |     fn purg_al(&self) -> u32 {
+   |        ^^^^^^^

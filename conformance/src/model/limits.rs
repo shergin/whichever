@@ -126,6 +126,12 @@ pub enum Limit {
     MarkUnderCfgAttr,
     /// A struct of several fields that marks none.
     NoFieldMarked,
+    /// A partial block's mark on a restated trait's method the
+    /// restatement does not list.
+    MarkForUnlistedMethod,
+    /// A partial block's mark on a method the trait does not have in the
+    /// build the mark is in.
+    MarkForNoMethod,
 }
 
 /// The way out of [`Limit::StarOverUnforwardable`] for a method that holds
@@ -146,6 +152,12 @@ pub const BODY_NEVER_RUNS_UNDER_STAR: &str = "make the body one `match self` hol
 /// cannot reach and offer its arm, as the snapshot
 /// `own_arms_over_a_variant_the_method_refuses` spells it.
 pub const ARM_IN_BODY_CASE: &str = "own_arms_over_a_variant_the_method_refuses";
+
+/// The way out of [`Limit::MarkForUnlistedMethod`] for a mark that
+/// forwards, as the snapshot
+/// `block_mark_for_a_method_a_restatement_does_not_list` spells it after
+/// the method's name; the entry's is that of `#[dispatch(default)]`.
+pub const LIST_THE_METHOD: &str = "there to forward it";
 
 /// A catalogue entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +235,10 @@ impl Limit {
         Limit::IntoRepeated,
         Limit::MarkUnderCfgAttr,
         Limit::NoFieldMarked,
+        // Before `MarkForNoMethod`, whose needle a restatement's sentence
+        // holds too.
+        Limit::MarkForUnlistedMethod,
+        Limit::MarkForNoMethod,
     ];
 
     /// Returns the sentence's catalogue entry.
@@ -517,6 +533,18 @@ impl Limit {
                 "with `ref` bindings, which arms written for `match self` are not",
                 "own_arms_over_variants_all_under_cfg",
             ),
+            // The impl is written without the mark, so the sentence stands
+            // alone (a-mark-for-no-method-is-a-sentence.md).
+            Limit::MarkForUnlistedMethod => entry(
+                "mark-for-unlisted-method",
+                "lists no method",
+                "block_mark_for_a_method_a_restatement_does_not_list",
+            ),
+            Limit::MarkForNoMethod => entry(
+                "mark-for-no-method",
+                "so this mark applies to nothing",
+                "block_mark_for_no_method",
+            ),
         };
         let (way_out, tail) = match self {
             Limit::Receiver => ("a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`", false),
@@ -599,6 +627,17 @@ impl Limit {
                 false,
             ),
             Limit::NoFieldMarked => ("or name the trait on it, `#[dispatch(Trait)]`", false),
+            // Where a method's name is a typo away, the way out asks about
+            // it instead, and a mark that forwards over a restatement asks
+            // for the method in the list (`wording`).
+            Limit::MarkForUnlistedMethod => (
+                "a method it does not list is left to the trait's default without a mark",
+                false,
+            ),
+            Limit::MarkForNoMethod => (
+                "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`",
+                false,
+            ),
         };
         Entry {
             way_out,
@@ -636,7 +675,9 @@ impl Limit {
             | Limit::FromContradicted
             | Limit::IntoRepeated
             | Limit::MarkUnderCfgAttr
-            | Limit::NoFieldMarked => false,
+            | Limit::NoFieldMarked
+            | Limit::MarkForUnlistedMethod
+            | Limit::MarkForNoMethod => false,
             Limit::ArmNamingNoVariant
             | Limit::FieldElsewhere
             | Limit::TwoFieldsNamed
@@ -720,7 +761,9 @@ impl Limit {
             | Limit::FromContradicted
             | Limit::IntoRepeated
             | Limit::MarkUnderCfgAttr
-            | Limit::NoFieldMarked => false,
+            | Limit::NoFieldMarked
+            | Limit::MarkForUnlistedMethod
+            | Limit::MarkForNoMethod => false,
         }
     }
 
@@ -941,6 +984,28 @@ mod tests {
         assert!(lifted.contains(&Tail::DropStar.fragment("")));
         let rebuilt = read("own_arms_over_a_variant_that_cannot_be_rebuilt");
         assert!(rebuilt.contains(&Tail::ArmInBody.fragment("`Tagged`")));
+    }
+
+    #[test]
+    fn the_ways_out_of_a_mark_for_no_method_are_pinned_by_their_cases() {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/ui");
+        let read = |case: &str| {
+            let path = ui.join(format!("{case}.stderr"));
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        };
+        let restated = read("block_mark_for_a_method_a_restatement_does_not_list");
+        let line = restated
+            .lines()
+            .find(|line| line.contains(LIST_THE_METHOD))
+            .expect("the way out is on a line of its snapshot");
+        assert_eq!(Limit::of_message(line), Some(Limit::MarkForUnlistedMethod));
+        let misspelt = read("block_mark_misspelt");
+        let line = misspelt
+            .lines()
+            .find(|line| line.contains("did you mean"))
+            .expect("the way out is on a line of its snapshot");
+        assert_eq!(Limit::of_message(line), Some(Limit::MarkForNoMethod));
     }
 
     #[test]

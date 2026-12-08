@@ -1,0 +1,11 @@
+error: `Value` is declared under `#[cfg]`, and an associated type is declared in every build, since the forwarded methods convert into it; put the whole block under the `cfg`, with a second block for the other builds
+  --> tests/ui/block_mark_for_no_method_beside_a_withheld_impl.rs:25:5
+   |
+25 |     #[cfg(feature = "wide")]
+   |     ^
+
+error: `Handler` has no method `reset`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_for_no_method_beside_a_withheld_impl.rs:29:8
+   |
+29 |     fn reset(&self) -> u32;
+   |        ^^^^^

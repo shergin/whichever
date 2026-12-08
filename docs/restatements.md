@@ -29,6 +29,7 @@ On this page:
 - [Why a trait from another crate needs this](#why-a-trait-from-another-crate-needs-this)
 - [Restate any other trait](#restate-any-other-trait)
 - [List the provided methods a payload overrides](#list-the-provided-methods-a-payload-overrides)
+- [Marks in a block over a restatement](#marks-in-a-block-over-a-restatement)
 - [`Iterator` in detail](#iterator-in-detail)
 - [`Error` in detail](#error-in-detail)
 - [Enums from other crates](#enums-from-other-crates)
@@ -167,6 +168,50 @@ An enum over concrete streams, such as `Tcp(TcpStream)` and
 The same advice applies to any trait with provided methods that a payload
 overrides, such as the `futures` crate's `AsyncRead` and its
 `poll_read_vectored`.
+
+## Marks in a block over a restatement
+
+A [partial impl block](partial-impl-blocks.md) over a restatement reads
+the restatement, not the real trait. So a
+[mark](partial-impl-blocks.md#mark-a-method-instead-of-writing-it) in it
+names a method the restatement lists. Take the `Write` restatement above,
+which lists `write`, `flush` and `write_all`:
+
+```rust
+#[whichever::dispatch]
+impl Write for Stream {
+    #[dispatch(*)]
+    fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize>;
+}
+```
+
+This is an error on `write_vectored`, because the restatement does not
+list it:
+
+```text
+error: the restatement of `Write` lists no method `write_vectored`, so this mark applies to nothing; list `write_vectored` there to forward it
+```
+
+The rules:
+
+- **A mark that forwards, `*` or a list of variants, needs the method
+  listed.** A restatement forwards only what it lists, so add the method
+  to the restatement, and the mark applies.
+- **`#[dispatch(default)]` on a method the restatement does not list is
+  an error too.** That method is left to the real trait's default
+  already, so drop the mark. The error says so: "a method it does not
+  list is left to the trait's default without a mark". The restatement
+  cannot see the real trait's other methods, so it cannot tell such a
+  mark from a misspelt one for a method it lists, and a misspelt mark
+  would otherwise go unnoticed.
+- **`#[dispatch(default)]` on a method the restatement lists** leaves it
+  to the real trait's default, which the restatement cannot see.
+- **A name a typo away from a listed method** gets "did you mean" with
+  that method's name instead.
+
+The impl is still written, without the mark, so the error is the only
+one. See
+[A mark names a method the trait has](partial-impl-blocks.md#a-mark-names-a-method-the-trait-has).
 
 ## Keep a `pub` trait's carrier macro in its crate
 

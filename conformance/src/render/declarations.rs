@@ -390,10 +390,34 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
             writer.close("}");
         }
     }
-    if context.path.in_block {
+    // A mark for a method the trait does not have is reported on the
+    // method's name, and the impl is written without it, so its body is
+    // never compiled.
+    if let Some(unclaimed) = context.path.unclaimed {
+        writer.anchor(Anchor::BlockMethod.name());
+        writer.line(format!("#[dispatch({})]", unclaimed.mark));
+        let signature = context.signature_with(Site::Impl, context.node, unclaimed.name);
+        writer.anchor(Anchor::BlockSignature.name());
+        match unclaimed.body {
+            true => {
+                writer.open(format!("{signature} {{"));
+                writer.line(context.unused(Site::Impl, false));
+                writer.line(context.mismatch("E"));
+                writer.close("}");
+            }
+            false => writer.line(format!("{signature};")),
+        }
+    }
+    // A restatement that does not list the method has the method in no
+    // block, and the cell is judged so, but a block's mark on it is
+    // written as the path says: it names a method the restatement lacks.
+    let restated_mark =
+        !context.declaration.lists_method && context.cell.path.descriptor().in_block;
+    if context.path.in_block || restated_mark {
+        let path = context.cell.path.descriptor();
         // A mark, or a method the block writes, is under the trait method's
         // own `#[cfg]`, as a hand writes the item (partial-impl-blocks.md).
-        if let Some(predicate) = context.item.cfg {
+        if let Some(predicate) = context.item.cfg.filter(|_| path.follows_cfg) {
             writer.line(format!("#[cfg({predicate})]"));
         }
         // A method the block cannot read is under a `cfg` of its own.
@@ -423,7 +447,7 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
             writer.close("}");
             return;
         }
-        match context.path.form {
+        match path.form {
             PathForm::Forwarded | PathForm::Default => writer.line(format!("{signature};")),
             PathForm::Arms => {
                 writer.open(format!("{signature} {{"));
@@ -432,7 +456,7 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
             }
             PathForm::First | PathForm::Written => {
                 writer.open(format!("{signature} {{"));
-                writer.line(context.unused(Site::Impl, context.path.form == PathForm::Written));
+                writer.line(context.unused(Site::Impl, path.form == PathForm::Written));
                 writer.line(context.mismatch("E"));
                 writer.close("}");
             }

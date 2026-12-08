@@ -5,7 +5,7 @@
 
 use super::argument::ArgumentKind;
 use super::limits::{
-    Anchor, Expected, Limit, Tail, BODY_NEVER_RUNS_UNDER_STAR,
+    Anchor, Expected, Limit, Tail, BODY_NEVER_RUNS_UNDER_STAR, LIST_THE_METHOD,
     STAR_OVER_UNFORWARDABLE_BY_NAMED_LIST,
 };
 use super::path::{Form as PathForm, Site as PathSite};
@@ -85,8 +85,19 @@ pub fn fragments(cell: &Cell, expected: &Expected) -> Vec<Fragment> {
     let body_under_star = expected.limit == Limit::BodyNeverRuns
         && cell.path_descriptor().form == PathForm::Arms
         && !cell.s0.descriptor().is_struct();
+    // A mark for no method asks about a name a typo away, and over a
+    // restatement a mark that forwards asks for the method in the list
+    // (a-mark-for-no-method-is-a-sentence.md).
+    let marked = unclaimed_name(cell);
+    let typo = expected.limit == Limit::MarkForNoMethod && marked == super::path::TYPO;
+    let listed = expected.limit == Limit::MarkForUnlistedMethod
+        && cell.path.descriptor().form != PathForm::Default;
     let mut fragments = Vec::new();
-    if body_under_star {
+    if typo {
+        fragments.push(Fragment::one(String::from("did you mean `m`?")));
+    } else if listed {
+        fragments.push(Fragment::one(format!("list `{marked}` {LIST_THE_METHOD}")));
+    } else if body_under_star {
         fragments.push(Fragment::one(String::from(BODY_NEVER_RUNS_UNDER_STAR)));
     } else if star_by_named_list {
         fragments.push(Fragment::one(String::from(
@@ -102,6 +113,15 @@ pub fn fragments(cell: &Cell, expected: &Expected) -> Vec<Fragment> {
     }
     fragments.extend(names(cell, expected.limit, slot));
     fragments
+}
+
+/// Returns the name of the method a partial block marks beside `m`, or
+/// `m` itself where the mark is on it.
+fn unclaimed_name(cell: &Cell) -> &'static str {
+    match cell.path.descriptor().unclaimed {
+        Some(unclaimed) => unclaimed.name,
+        None => "m",
+    }
 }
 
 /// Returns how a sentence names the variant of a slot, in backticks: by
@@ -229,7 +249,9 @@ fn takes(cell: &Cell, limit: Limit) -> String {
         | Limit::FromContradicted
         | Limit::IntoRepeated
         | Limit::MarkUnderCfgAttr
-        | Limit::NoFieldMarked => String::new(),
+        | Limit::NoFieldMarked
+        | Limit::MarkForUnlistedMethod
+        | Limit::MarkForNoMethod => String::new(),
     }
 }
 
@@ -312,9 +334,11 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
                 push(Some(String::from(
                     "or leave the method to the trait's default with `#[dispatch(default)] fn m(..);`",
                 )));
+                // The block the sentence offers is written for the subject
+                // as it is, `impl<T> Probe for E<T>` for a generic one.
                 push(Some(String::from(match block {
                     true => "in this block",
-                    false => "in a `#[whichever::dispatch] impl ",
+                    false => "in a `#[whichever::dispatch] impl",
                 })));
             }
         }
@@ -495,6 +519,17 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
         // fields hold no pointer, so the sentence names no `deref`.
         Limit::NoFieldMarked => push(Some(String::from(
             "`E` has several fields; mark the one to forward `Probe` to with `#[dispatch]`, or name",
+        ))),
+        // The trait as its block names it and the method the mark is on,
+        // as the snapshots `block_mark_for_no_method` and
+        // `block_mark_for_a_method_a_restatement_does_not_list` name them.
+        Limit::MarkForNoMethod => push(Some(format!(
+            "`Probe` has no method `{}`",
+            unclaimed_name(cell)
+        ))),
+        Limit::MarkForUnlistedMethod => push(Some(format!(
+            "the restatement of `Probe` lists no method `{}`",
+            unclaimed_name(cell)
         ))),
         // The way around a variant's mark, and a struct's field's, as the
         // snapshots `mark_under_cfg_attr_on_a_variant` and

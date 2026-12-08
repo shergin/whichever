@@ -121,6 +121,41 @@ There are three other marks:
   [restatement](restatements.md), that is the real trait's default,
   which the restatement cannot see.
 
+### A mark names a method the trait has
+
+Every mark names a method of the trait: `default`, `*` or a list of
+variants, with a body or without one. A mark on any other name is an
+error on the method's name:
+
+```text
+error: `Store` has no method `purge_al`, so this mark applies to nothing; did you mean `purge_all`?
+```
+
+The reason is that a marked method is not written into the impl as it
+stands. The attribute writes the impl from the trait's methods, and looks
+each one up in the block. So rustc never sees the name on a mark, and
+cannot tell you that it is stale. Without the error, a mark on a name the
+trait does not have would apply to nothing. Its body would be lost, and
+the method you meant would be forwarded as if the block did not mention
+it. The same method written in full gets rustc's E0407, "method `purge`
+is not a member of trait `Store`".
+
+The impl is still written, without the mark, so this error is the only
+one you see.
+
+The fine print:
+
+- **"Did you mean"** comes when a method of the trait is one edit away
+  from the name, or two edits between names of five letters or more.
+- **With no close name**, the error names the other common cause: a
+  trait method under a `#[cfg]` that is off in this build. See
+  [A trait method under `#[cfg]`](#a-trait-method-under-cfg).
+- **Over a restatement**, the trait is the list the restatement gives,
+  and the error speaks of that list. See
+  [Marks in a block over a restatement](restatements.md#marks-in-a-block-over-a-restatement).
+- **A mark under `#[cfg]`** gives the error only where its `cfg` is on.
+  Where it is off, the mark is not in the block.
+
 ## Forward to every variant but a few
 
 When the enum handles only a few variants itself, `#[dispatch(*)]` with a
@@ -245,6 +280,56 @@ is an error. The attribute is handed the block before rustc decides a
 method twice instead, under `#[cfg(..)]` with the mark and under
 `#[cfg(not(..))]` without it.
 
+### A trait method under `#[cfg]`
+
+When the trait's method is under a `#[cfg]`, put its mark under the same
+`#[cfg]`:
+
+```rust
+#[whichever::dispatchable]
+pub trait Store {
+    fn get(&self, key: &str) -> Option<u32>;
+    #[cfg(feature = "purge")]
+    fn purge(&self) -> Result<(), String> {
+        Err(String::from("read-only"))
+    }
+}
+
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    #[cfg(feature = "purge")]
+    #[dispatch(default)]
+    fn purge(&self) -> Result<(), String>;
+}
+```
+
+The block reads the trait of this build. In a build where the feature is
+off, the trait has no `purge`, so a mark for it names nothing and is an
+error (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
+Under the same `#[cfg]`, the mark is in every build that has the method
+and in no build that lacks it. A hand-written `purge` needs the same
+`#[cfg]` too, or rustc gives E0407 in the builds without the method.
+
+#### A feature of the trait's crate
+
+When the trait is in another crate, say `service`, its
+`#[cfg(feature = "purge")]` is a feature of `service`, and your crate
+cannot test it. Give your crate a feature of its own that turns that one
+on, and put the mark under yours, as you would a hand-written override:
+
+```toml
+[features]
+purge = ["service/purge"]
+```
+
+One case this leaves open. If some other crate in the build turns on
+`service/purge` alone, the trait has `purge`, but your feature is off.
+Then your mark is compiled out, and `purge` is forwarded. A wrapper that
+has to keep such a method at the trait's default whatever the rest of the
+build does should depend on the feature outright, with
+`features = ["purge"]` on the `service` dependency, and write the mark
+without a `#[cfg]`.
+
 ## Attributes on the methods
 
 A method you write or mark in the block is yours, and so are its
@@ -333,11 +418,16 @@ These items give an error in the block:
 - **A mark with an inherent method's option**, such as `call`.
 - **A second mark on a method that already has one.**
 - **`#[dispatch(default)]` on a method with a body.**
+- **A mark on a name the trait does not have**
+  (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
 
 Under `#[cfg]`, each of these gives an error only where the `cfg` is on.
 Where it is off, the item is not in the block, as it would not be in a
 hand-written one. The block is read without it, so the method a macro
-would have written, or the method the item names, is forwarded.
+would have written, or the method the item names, is forwarded. For a
+mark on a name the trait does not have, there is then nothing to report
+and nothing to forward. That is why a mark under the trait method's own
+`#[cfg]` never gives the error.
 
 ## Call the payloads from a method you wrote
 
@@ -440,3 +530,24 @@ stops `cargo clippy` until you write it into the impl, plain or wrapped,
 and a reviewer sees which. (A new required method stops the build
 either way.) When the struct should pass every new method on as it is,
 the partial impl block is the shorter impl, and it cannot forget one.
+
+### Keep some methods at the default
+
+Some wrappers keep a method at the trait's default on purpose. A
+read-only wrapper refuses `purge`, and a wrapper that guards admission
+refuses the calls it does not admit. Each marks the method
+`#[dispatch(default)]`:
+
+```rust
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    #[dispatch(default)]
+    fn purge(&self) -> Result<(), String>;
+}
+```
+
+That mark is checked against the trait. If the trait renames `purge` to
+`purge_all`, or removes it, you get an error on the mark, not a wrapper
+that quietly starts passing the call on. See
+[A mark names a method the trait has](#a-mark-names-a-method-the-trait-has).
+A method the trait adds is still forwarded without a word, as above.

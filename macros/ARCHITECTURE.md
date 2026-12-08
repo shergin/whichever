@@ -446,7 +446,9 @@ trait method's own `cfg`, whose leftover holds in no build that has the
 method, reports nothing. The routes a trait keys by variant are applied by
 `Entries::route`, which returns the error of each route through no
 variant, and `TraitOptions::unknown_names` returns the errors of the
-options naming nothing in the trait.
+options naming nothing in the trait. `PartialBlock::unclaimed_marks`
+returns the sentences of the block's marks on methods the trait does not
+have, each beside its mark's `cfg` attributes.
 
 ### 3.3 The return model
 
@@ -762,7 +764,18 @@ build that leaves no variant leaves no arm to use them; a method with a
 body for the rest has that body as the arm, and its lint is the user's. An option naming nothing in the trait, or a route through no
 variant, is reported beside the impl, which is right without it, and a
 `#[dispatch(default)]` on a method without a default is written with the
-sentence as its body. The inherent path keeps the block and the methods it could
+sentence as its body. A mark of a partial block on a method the trait does
+not have is reported beside the impl too (`PartialBlock::unclaimed_marks`):
+the impl is written from the trait's methods, each looked up in the block,
+so such a mark was never read and its method, body and all, never reached
+rustc, which refuses the same method written in full. The sentence is on
+the method's name and under the mark's own `cfg` attributes, as the mark is
+in the block only where they hold; it stands beside the impl, beside the
+errors of an impl an `ItemWriter` error withholds, and beside the shape
+errors of an enum whose every variant is rejected. The trait is the one
+this build's carrier holds, so a mark for a method the trait compiles out
+is such a mark unless it is under that `cfg` itself, and a restatement's is
+the list it gives, in whose words its sentence speaks. The inherent path keeps the block and the methods it could
 forward, for the same reason, and a method it cannot forward stays as
 written, without its mark, or is dropped when it has no body; its sentence
 stands under the method's own `cfg` attributes, written beside the block
@@ -1687,6 +1700,55 @@ path=block` diverge with the probe's E0277 on the bare `u64`. No line of
 `conformance/known.tsv` is added or deleted. A build that compiled with a
 field's trait a typo from a home's trait that no field names, the limit
 included, no longer compiles, and says why.
+
+### Stage 34: a mark for no method
+
+Status: landed on 2026-12-07, unreleased, on the branch
+`marks-naming-no-method`, with the record "A mark for no method is a
+sentence". A partial block's mark on a method the trait does not have was
+never read, since `ItemWriter::plans` looks each of the trait's methods up
+in the block: it compiled, a body was dropped, and the method that was
+meant was forwarded (#63). `PartialBlock` now keeps its marks in the
+block's order, `BlockMethod::Default` keeps the method's name, and
+`PartialBlock::unclaimed_marks` returns the sentence of each mark whose
+name is no method of the carried trait, on the name, beside the mark's
+`cfg` attributes: with the name `closest` takes for it where there is one,
+else the way around for a method the trait compiles out, and over a
+restatement in the words of its list, one for `#[dispatch(default)]` and
+one for a mark that forwards. `expand_implement` writes each under its
+`cfg` beside the impl, beside the errors of a withheld impl, which it now
+returns as tokens, and beside the shape errors of an enum whose every
+variant is rejected. The unit tests
+`a_mark_on_a_method_of_the_trait_is_claimed`,
+`unclaimed_marks_come_back_in_the_blocks_order_with_their_cfgs`,
+`one_name_marked_under_two_cfgs_gives_two_sentences`,
+`a_mark_a_typo_from_a_method_names_the_method` and
+`over_a_restatement_a_mark_speaks_of_the_list` pin the reading. The
+compile-fail cases `block_mark_for_no_method`, `block_mark_misspelt`,
+`struct_block_mark_for_no_method`, `block_mark_for_no_method_under_cfg`,
+`block_mark_for_a_method_a_restatement_does_not_list`,
+`block_mark_for_no_method_beside_a_withheld_impl` and
+`block_mark_for_no_method_over_rejected_variants` are new; the behaviour
+test `marks_under_the_trait_methods_cfg` runs the way around for the
+builds without the method. No snapshot and no golden moved. The
+conformance matrix gains the `path` values `block-default-gone`,
+`block-star-gone`, `block-some-gone`, `block-star-typo` and
+`block-default-unconditional`, the last a mark without the `cfg` of a
+method that is `cfg-off`, in the zone `unclaimed-marks`, with the limits
+`mark-for-no-method` and `mark-for-unlisted-method`; the second also
+answers a block's mark on the method `decl=remote-base` does not list,
+which was not modelled. `census.txt` was blessed, the arrays redrawn. The
+mutants `block-mark-for-no-method-unreported` and
+`block-mark-sentence-without-its-cfg` drop the sentence and its `cfg`, and
+their witnesses `path=block-star-gone`, `qual=provided path=block-default
+decl=remote-base` and `path=block-default item=cfg-off` diverge with a
+missing sentence and with one where the mark is compiled out. A cell the
+redrawn arrays picked showed the model's fragment of the `Self`-argument
+sentence ending in a space that a generic enum's header does not have,
+and the model was corrected. No line of `conformance/known.tsv` is added
+or deleted. A build that compiled with a mark for no method, one without a
+`#[cfg]` for a method the trait compiles out included, no longer compiles,
+and says why.
 
 ## 5. Invariants every stage keeps
 
