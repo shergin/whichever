@@ -89,6 +89,7 @@ pub mod glossary {}
 /// [partial-impl-blocks-cfg]: crate#write-a-method-or-mark-it
 /// [partial-impl-blocks-header]: crate#the-impl-header
 /// [partial-impl-blocks-names]: crate#names-attributes-and-what-the-block-cannot-hold
+/// [partial-impl-blocks-written-and-marked]: crate#write-a-method-or-mark-it
 /// [restatements]: crate#traits-from-std-and-other-crates
 /// [restatements-any-trait]: crate#restate-any-other-trait
 /// [restatements-boxed-iterators]: crate::foreign#self-sized-and-boxed-iterators

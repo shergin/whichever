@@ -620,3 +620,59 @@ mod unreadable_items_compiled_out {
         );
     }
 }
+
+/// A method written under a `#[cfg]` that holds, beside a mark of its name
+/// under one that does not: the written method answers, and the mark is in
+/// no build. Each kind of mark is written once, and once in the other
+/// order, so the block's order does not decide which stands.
+mod a_written_method_beside_a_mark_that_is_off {
+    use super::{Circle, Shape, Square};
+
+    #[whichever::dispatch]
+    pub enum Pair {
+        Circle(Circle),
+        Square(Square),
+    }
+
+    #[whichever::dispatch]
+    impl Shape for Pair {
+        #[cfg(test)]
+        fn name(&self) -> &'static str {
+            "written"
+        }
+
+        #[cfg(not(test))]
+        #[dispatch(default)]
+        fn name(&self) -> &'static str;
+
+        #[cfg(test)]
+        fn label(&self) -> &'static str {
+            "written"
+        }
+
+        #[cfg(not(test))]
+        #[dispatch(*)]
+        fn label(&self) -> &'static str;
+
+        #[cfg(not(test))]
+        #[dispatch(Circle)]
+        fn kind(&self) -> &'static str {
+            "body"
+        }
+
+        #[cfg(test)]
+        fn kind(&self) -> &'static str {
+            "written"
+        }
+    }
+
+    #[test]
+    fn the_written_method_answers_for_every_variant() {
+        let (circle, square) = (Pair::Circle(Circle), Pair::Square(Square));
+        assert_eq!((circle.name(), square.name()), ("written", "written"));
+        assert_eq!((circle.label(), square.label()), ("written", "written"));
+        assert_eq!((circle.kind(), square.kind()), ("written", "written"));
+        // The methods the block names nothing of are forwarded as before.
+        assert_eq!((circle.size(), square.area()), ("circle", 4));
+    }
+}

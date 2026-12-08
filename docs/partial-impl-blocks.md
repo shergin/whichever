@@ -86,6 +86,10 @@ A method written under `#[cfg]` replaces the forwarding where the `cfg`
 is on, and is forwarded where it is off. That is what you would write by
 hand: two versions of the method under opposite `cfg`s.
 
+In any one build, a method is either written in full or marked, never
+both. See
+[A method is written in full or marked, not both](#a-method-is-written-in-full-or-marked-not-both).
+
 ## Mark a method instead of writing it
 
 A method in the block may list the variants it is forwarded to, as an
@@ -155,6 +159,54 @@ The fine print:
   [Marks in a block over a restatement](restatements.md#marks-in-a-block-over-a-restatement).
 - **A mark under `#[cfg]`** gives the error only where its `cfg` is on.
   Where it is off, the mark is not in the block.
+
+### A method is written in full or marked, not both
+
+In any one build, a method of the block is either written in full or
+marked. A mark beside a method of the same name written in full is an
+error on the mark's method name:
+
+```rust
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    fn purge_all(&self) -> &'static str {
+        "written"
+    }
+
+    #[dispatch(default)]
+    fn purge_all(&self) -> &'static str;
+}
+```
+
+```text
+error: `purge_all` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under
+```
+
+The reason is that a method written without a `#[cfg]` is the block's in
+every build. So a mark of the same name has no build left to apply to.
+Without the error, your method would stand and the mark would be ignored
+without a word. Two methods of one name written by hand are rustc's
+E0201, "duplicate definitions".
+
+The impl is still written as before, with your method in it, so this
+error is the only one you see.
+
+One method per build is still right. A method written under a `#[cfg]`,
+beside a mark under another `#[cfg]` or without one, is the form
+[Marks under `#[cfg]`](#marks-under-cfg) describes: the mark applies in
+the builds the written method leaves.
+
+The fine print:
+
+- **Any mark gets the error**: `default`, `*` or a list of variants, under
+  a `#[cfg]` or not, as long as the method beside it is written without a
+  `#[cfg]`.
+- **The error follows the mark's own `#[cfg]`**, like the other errors
+  about an item of the block. Where the mark's `cfg` is off, the mark is
+  not in the block, and there is nothing to report.
+- **When the written method is under a `#[cfg]` too**, what you see
+  depends on the mark. See
+  [A written method and a mark under `#[cfg]`](#a-written-method-and-a-mark-under-cfg).
 
 ## Forward to every variant but a few
 
@@ -280,6 +332,57 @@ is an error. The attribute is handed the block before rustc decides a
 method twice instead, under `#[cfg(..)]` with the mark and under
 `#[cfg(not(..))]` without it.
 
+### A written method and a mark under `#[cfg]`
+
+To write a method in full in some builds and mark it in the others, put
+the two under predicates that cannot both hold:
+
+```rust
+#[whichever::dispatch]
+impl Store for ReadOnly {
+    #[cfg(unix)]
+    fn purge_all(&self) -> &'static str {
+        "written"
+    }
+
+    #[cfg(not(unix))]
+    #[dispatch(default)]
+    fn purge_all(&self) -> &'static str;
+}
+```
+
+On unix, your method stands. Everywhere else, `purge_all` is left to the
+trait's default. A mark without a `#[cfg]` works too: it applies in the
+builds where the written method is compiled out.
+
+A macro cannot evaluate a `cfg` predicate, so the attribute cannot tell
+in general whether the two predicates can both hold. When they can, what
+you see depends on the mark:
+
+- **`#[dispatch(default)]` under the very same `#[cfg]`** as the written
+  method, spelled the same, is an error on the mark:
+
+  ```text
+  error: `purge_all` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method
+  ```
+
+  The reason: in every build that has the mark, it has your method too,
+  so the mark never applies. Such a mark writes nothing, so without the
+  error nothing would report it.
+- **A mark that forwards, `*` or a list of variants,** under a `#[cfg]`
+  that overlaps the written method's gets rustc's own E0201,
+  "duplicate definitions with name `purge_all`", pointing at both
+  methods. It comes in exactly the builds that have both, because the
+  forwarded method is written next to yours. That error is rustc's, not
+  one of this crate's.
+- **`#[dispatch(default)]` under a `#[cfg]` that overlaps without being
+  spelled the same**, such as `#[cfg(unix)]` on the method and
+  `#[cfg(not(windows))]` on the mark, is not seen. In the builds that
+  have both, your method stands and the mark does nothing. This is a
+  [limit](limits.md#cfg): the attribute would have to decide the
+  predicates to see it. Write the two under predicates that cannot both
+  hold, such as `#[cfg(unix)]` and `#[cfg(not(unix))]`.
+
 ### A trait method under `#[cfg]`
 
 When the trait's method is under a `#[cfg]`, put its mark under the same
@@ -362,6 +465,8 @@ written under `cfg_attr` is not carried.
 The block's header, generics and bounds included, becomes the impl's
 header. It may refer to the enum's parameters however it likes:
 `impl<T, Ty> Get<T> for ImmOrNode<Ty>`.
+For an `unsafe trait` the block is an `unsafe impl`, as every impl of
+the trait is: `unsafe impl Lend for Kind`.
 
 So an empty block is how the impl gets a header that the enum's
 attribute cannot write: generics the enum does not have, bounds, or one
@@ -420,8 +525,13 @@ These items give an error in the block:
 - **`#[dispatch(default)]` on a method with a body.**
 - **A mark on a name the trait does not have**
   (see [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
+- **A mark beside a method of its name written in full**, where the
+  method has no `#[cfg]`, or has the very same `#[cfg]` as a
+  `#[dispatch(default)]`
+  (see [A method is written in full or marked, not both](#a-method-is-written-in-full-or-marked-not-both)).
 
 Under `#[cfg]`, each of these gives an error only where the `cfg` is on.
+For a mark beside a written method, that is the mark's own `cfg`.
 Where it is off, the item is not in the block, as it would not be in a
 hand-written one. The block is read without it, so the method a macro
 would have written, or the method the item names, is forwarded. For a

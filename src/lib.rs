@@ -1218,6 +1218,20 @@
 //! gets an error when the trait renames `purge`, and does not start
 //! passing the call on.
 //!
+//! **A method is written in full or marked, not both, in any one build.**
+//! A mark of any kind beside a method of its name written without a
+//! `#[cfg]` gets an error on the mark's method name: "`purge_all` is
+//! written in full in this block, so this mark applies to nothing; drop
+//! the mark or the method, or put the method under a `#[cfg]` the mark is
+//! not under". The reason: a method written without a `#[cfg]` is the
+//! block's in every build, so the mark has no build left to apply to, and
+//! it would be ignored without a word. Written by hand, the two would be
+//! rustc's E0201, "duplicate definitions". The impl is still written with
+//! your method, so the error is the only one. One method per build is
+//! right: a method written under a `#[cfg]`, beside a mark under another
+//! or without one, has the mark apply in the builds the written method
+//! leaves.
+//!
 //! Marks and `#[cfg]`:
 //!
 //! - A mark under `#[cfg]`, `#[dispatch(default)]` included, applies where
@@ -1241,6 +1255,19 @@
 //!   writes the mark without a `#[cfg]`.
 //! - The error for a mark follows the mark's own `#[cfg]`: where it is
 //!   off, the mark is not in the block and there is no error.
+//! - A method written in full and a mark of its name, both under a
+//!   `#[cfg]`, go under predicates that cannot both hold, such as
+//!   `#[cfg(unix)]` and `#[cfg(not(unix))]`. A macro cannot evaluate a
+//!   predicate, so when they can both hold, what you see depends on the
+//!   mark. `#[dispatch(default)]` under the very same `#[cfg]`, spelled the
+//!   same, is an error: "`purge_all` is written in full in this block
+//!   under the same `#[cfg]`, so this mark applies to nothing; drop the
+//!   mark or the method". A mark that forwards, `*` or a list, gets
+//!   rustc's own E0201, "duplicate definitions", on both methods, in
+//!   exactly the builds that have both. `#[dispatch(default)]` under a
+//!   `#[cfg]` that overlaps without being spelled the same, `unix` against
+//!   `not(windows)`, is not seen: in the builds that have both, your
+//!   method stands and the mark does nothing.
 //!
 //! ### Attributes on the methods
 //!
@@ -1257,6 +1284,8 @@
 //! The block's header, generics and bounds included, becomes the impl's
 //! header. It may refer to the enum's parameters however it likes:
 //! `impl<T, Ty> Get<T> for ImmOrNode<Ty>`.
+//! For an `unsafe trait` the block is an `unsafe impl`, as every impl of
+//! the trait is: `unsafe impl Lend for Kind`.
 //!
 //! So an empty block is how the impl gets a header that the enum's
 //! attribute cannot write:
@@ -1290,8 +1319,9 @@
 //! - **The same goes for every other item the block cannot read**: a method
 //!   without a body or a mark, a mark that does not parse, a mark with an
 //!   inherent method's option, a mark beside a second mark,
-//!   `#[dispatch(default)]` on a method with a body, and a mark on a name
-//!   the trait does not have.
+//!   `#[dispatch(default)]` on a method with a body, a mark on a name
+//!   the trait does not have, and a mark beside a method of its name
+//!   written in full, which follows the mark's own `#[cfg]`.
 //! - **Calling the payloads from a method you wrote.** A method you write
 //!   in the block may still need the payloads' result. Have it call an
 //!   inherent `#[dispatch(*, call = name)]` method beside it. That method
@@ -1858,6 +1888,15 @@
 //!   it and the method meant would be forwarded. A trait method under
 //!   `#[cfg]` takes its mark under the same `#[cfg]`; over a restatement,
 //!   the trait is the list the restatement gives. See
+//!   [Write a method, or mark it](#write-a-method-or-mark-it).
+//! - **A method is written in full or marked, not both, in any one
+//!   build.** A mark beside a method of its name written without a
+//!   `#[cfg]` is an error on the mark, since the mark would apply to
+//!   nothing. A `#[dispatch(default)]` under the very `#[cfg]` of the
+//!   written method is the same error. One under a `#[cfg]` that overlaps
+//!   the written method's without being spelled the same, `unix` against
+//!   `not(windows)`, is not seen, because a macro cannot evaluate a
+//!   predicate: write the two under predicates that cannot both hold. See
 //!   [Write a method, or mark it](#write-a-method-or-mark-it).
 //!
 //! ### Structs and conversions

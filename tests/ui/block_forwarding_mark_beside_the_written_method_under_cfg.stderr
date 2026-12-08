@@ -1,0 +1,15 @@
+error[E0201]: duplicate definitions with name `purge_all`:
+  --> tests/ui/block_forwarding_mark_beside_the_written_method_under_cfg.rs:29:5
+   |
+ 8 | /     fn purge_all(&self) -> u32 {
+ 9 | |         0
+10 | |     }
+   | |_____- item in trait
+...
+29 | /     fn purge_all(&self) -> u32 {
+30 | |         1
+31 | |     }
+   | |_____^ duplicate definition
+...
+35 |       fn purge_all(&self) -> u32;
+   |          --------- previous definition here

@@ -878,6 +878,43 @@ without the mark, so this error is the only one.
   mark that forwards, list the method in the restatement. See
   [Marks in a block over a restatement][restatements-marks].
 
+### "is written in full in this block, so this mark applies to nothing"
+
+```text
+error: `purge_all` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under
+```
+
+It points at the name of a marked method in a
+[partial impl block][partial-impl-blocks]. When the written method and
+a `#[dispatch(default)]` are under the same `#[cfg]`, the sentence reads
+"is written in full in this block under the same `#[cfg]`" and ends
+"drop the mark or the method".
+
+**What it means.** The block holds a method written in full and a mark,
+such as `#[dispatch(default)]`, `#[dispatch(*)]` or a list of variants,
+on a method of the same name. In any one build, a method is written in
+full or marked, not both. A method written without a `#[cfg]` is the
+block's in every build, so the mark has no build left to apply to.
+Without this error, your method would stand and the mark would be
+ignored without a word; written by hand, the two would be rustc's E0201,
+"duplicate definitions". The impl is still written with your method, so
+this error is the only one.
+
+**The fix.**
+
+- **You meant the written method:** drop the mark.
+- **You meant the mark:** drop the written method.
+- **You meant one in some builds and the other in the rest:** put the
+  written method under a `#[cfg]` and the mark under one that cannot
+  hold at the same time, `#[cfg(unix)]` and `#[cfg(not(unix))]`, or
+  leave the mark without a `#[cfg]`. The mark then applies in the builds
+  the written method leaves. See
+  [A written method and a mark under `#[cfg]`][partial-impl-blocks-written-and-marked].
+
+A mark that forwards, beside a method written under a `#[cfg]` that
+overlaps its own, gets rustc's E0201, "duplicate definitions with name
+`purge_all`", instead, on both methods.
+
 ### Other errors on a trait method
 
 The other one-sentence errors on a method, about `Self` in a return
@@ -1231,6 +1268,7 @@ reproduces the error helps most.
 [partial-impl-blocks-cfg]: partial-impl-blocks.md#a-trait-method-under-cfg
 [partial-impl-blocks-header]: partial-impl-blocks.md#the-impl-header
 [partial-impl-blocks-names]: partial-impl-blocks.md#which-names-must-be-in-scope
+[partial-impl-blocks-written-and-marked]: partial-impl-blocks.md#a-written-method-and-a-mark-under-cfg
 [restatements]: restatements.md
 [restatements-any-trait]: restatements.md#restate-any-other-trait
 [restatements-boxed-iterators]: restatements.md#self-sized-and-boxed-iterators

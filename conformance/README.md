@@ -371,6 +371,28 @@ the same sentence in the list's words. A mark for no method beside an
 impl the block withholds, and a typo over a restatement, are
 `tests/ui`'s.
 
+Five more values of `path` write `m` in full in the block and mark it
+too, a second item of the name
+(`docs/decisions/a-mark-beside-the-written-method-is-a-sentence.md`). A
+method written without a `#[cfg]` is the block's in every build, so a
+mark beside it applies to nothing and is one sentence on the mark's
+method name; the impl is written with the written method, and the cell is
+judged as `block-written`, the sentence added where the mark is in this
+build. Under `block-written-default` and `block-written-star` the mark is
+`default` or `*` without a `#[cfg]`, and is the sentence; under
+`block-written-default-off` it is `default` under `#[cfg(any())]`, in no
+build, and the cell passes as `block-written`. Under
+`block-written-default-same` the method and a `default` mark are both
+under `#[cfg(all())]`, spelled the same, the second sentence. Under
+`block-written-off-default` the method is written under `#[cfg(any())]`
+and the `default` mark has no `#[cfg]`, the documented form, one method
+per build, and the cell is judged as `block-default`. They are crossed
+with the subject, its variants, the trait's home and whether `m` is
+provided, in the zone `marks-beside-written`. A mark that forwards beside
+a method written under the same `#[cfg]`, rustc's E0201, a mark naming a
+variant with a body, and predicates that overlap without being spelled
+alike are `tests/ui`'s.
+
 Two more values of `path`, `block-arms` and `inherent-arms`, put `m` under
 `#[dispatch(*)]` with a body that is one `match self` holding the arms the
 enum answers itself, and the `arms` axis says what that body holds: an arm

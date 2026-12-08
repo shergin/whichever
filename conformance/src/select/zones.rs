@@ -342,6 +342,18 @@ pub const ZONES: &[Zone] = &[
         fixed: &[],
     },
     Zone {
+        name: "marks-beside-written",
+        summary: "a partial block that writes `m` in full and marks it too, `default` and `*` without a `#[cfg]`, `default` under one that does not hold, both under the same `#[cfg]`, and the written method under a `#[cfg]` that does not hold beside a bare `default`, over required and provided methods, a few subjects and their variants, in the trait's module and in another crate",
+        vary: &[
+            ("path", &["block-written-default", "block-written-star", "block-written-default-off", "block-written-default-same", "block-written-off-default"]),
+            ("qual", &["plain", "provided"]),
+            ("s0", &["plain", "deref-box", "struct"]),
+            ("s1", &["none", "plain", "unit"]),
+            ("home", &["local", "crate"]),
+        ],
+        fixed: &[],
+    },
+    Zone {
         name: "cfg",
         summary: "variants under `#[cfg]`, present and compiled out, over the second variants, receivers and returns they meet",
         vary: &[

@@ -1,0 +1,34 @@
+error: `Item` is a generic associated type, which only the enum can declare; write `type Item<'a> = ..;` in a `#[whichever::dispatch] unsafe impl Lend for Kind` block
+  --> tests/ui/block_header_of_an_unsafe_trait.rs:12:5
+   |
+12 | /     type Item<'a>
+13 | |     where
+14 | |         Self: 'a;
+   | |_________________^
+...
+37 |   #[whichever::dispatch(Lend)]
+   |                         ---- in this macro invocation
+   |
+   = note: this error originates in the macro `Lend` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `presets` has no receiver, so there is no variant to forward to; give it a default body, or write it in a `#[whichever::dispatch] unsafe impl Lend for Kind` block
+  --> tests/ui/block_header_of_an_unsafe_trait.rs:15:5
+   |
+15 |     fn presets() -> Vec<u32>;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+37 | #[whichever::dispatch(Lend)]
+   |                       ---- in this macro invocation
+   |
+   = note: this error originates in the macro `Lend` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; leave the method to the trait's default with `#[dispatch(default)] fn buffered(..);` in a `#[whichever::dispatch] unsafe impl Lend for Kind` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand
+  --> tests/ui/block_header_of_an_unsafe_trait.rs:17:26
+   |
+17 |     fn buffered(self) -> Buffered<Self>
+   |                          ^^^^^^^^^^^^^^
+...
+37 | #[whichever::dispatch(Lend)]
+   |                       ---- in this macro invocation
+   |
+   = note: this error originates in the macro `Lend` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -5,7 +5,7 @@ use super::context::{is_struct, variant, write_struct, Context, Site, TRAIT};
 use super::payload;
 use super::writer::{Part, Writer};
 use crate::model::argument::MismatchSite;
-use crate::model::path::{Form as PathForm, Site as PathSite};
+use crate::model::path::{Beside, Form as PathForm, Site as PathSite};
 use crate::model::returns::Associated;
 use crate::model::stack::OTHER;
 use crate::model::{Anchor, Arms};
@@ -413,11 +413,25 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
     // written as the path says: it names a method the restatement lacks.
     let restated_mark =
         !context.declaration.lists_method && context.cell.path.descriptor().in_block;
+    // The method written in full beside the path's mark comes first, so
+    // that the mark keeps the anchors a sentence about it is on.
+    let beside = context.path.beside;
+    if let Some(Beside {
+        mark: None, cfg, ..
+    }) = beside
+    {
+        write_beside(writer, context, None, cfg);
+    }
     if context.path.in_block || restated_mark {
         let path = context.cell.path.descriptor();
         // A mark, or a method the block writes, is under the trait method's
         // own `#[cfg]`, as a hand writes the item (partial-impl-blocks.md).
         if let Some(predicate) = context.item.cfg.filter(|_| path.follows_cfg) {
+            writer.line(format!("#[cfg({predicate})]"));
+        }
+        // Beside a second item named `m`, the path's own may be under a
+        // `#[cfg]` of its own.
+        if let Some(predicate) = beside.and_then(|beside| beside.own_cfg) {
             writer.line(format!("#[cfg({predicate})]"));
         }
         // A method the block cannot read is under a `cfg` of its own.
@@ -462,7 +476,47 @@ fn write_block(writer: &mut Writer, context: &Context, options: &[String]) {
             }
         }
     }
+    // A mark beside the method written in full comes after it, and a
+    // sentence about it is on its method's name.
+    if let Some(Beside {
+        mark: Some(mark),
+        cfg,
+        ..
+    }) = beside
+    {
+        write_beside(writer, context, Some(mark), cfg);
+    }
     writer.close("}");
+}
+
+/// Writes the second item named `m` a partial block holds: a mark, or the
+/// method written in full where `mark` is `None`, under `#[cfg(predicate)]`
+/// where one is given (a-mark-beside-the-written-method-is-a-sentence.md).
+fn write_beside(
+    writer: &mut Writer,
+    context: &Context,
+    mark: Option<&str>,
+    predicate: Option<&str>,
+) {
+    if let Some(predicate) = predicate {
+        writer.line(format!("#[cfg({predicate})]"));
+    }
+    writer.anchor(Anchor::BlockMethod.name());
+    let signature = context.signature(Site::Impl);
+    match mark {
+        Some(mark) => {
+            writer.line(format!("#[dispatch({mark})]"));
+            writer.anchor(Anchor::BlockSignature.name());
+            writer.line(format!("{signature};"));
+        }
+        None => {
+            writer.anchor(Anchor::BlockSignature.name());
+            writer.open(format!("{signature} {{"));
+            writer.line(context.unused(Site::Impl, true));
+            writer.line(context.mismatch("E"));
+            writer.close("}");
+        }
+    }
 }
 
 /// Writes a function that calls `base` through the trait on the subject,

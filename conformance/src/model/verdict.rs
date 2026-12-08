@@ -167,6 +167,9 @@ pub fn verdict(cell: &Cell) -> Verdict {
     if let Some(verdict) = unclaimed(cell) {
         return verdict;
     }
+    if let Some(verdict) = beside_written(cell) {
+        return verdict;
+    }
     if let Some(verdict) = two_fields(cell) {
         return verdict;
     }
@@ -545,6 +548,78 @@ fn unclaimed(cell: &Cell) -> Option<Verdict> {
         Verdict::Rejected { .. } => {
             Verdict::Unmodelled("a mark for no method beside a forwarding no hand can write")
         }
+        Verdict::Malformed(_) => Verdict::NonCanonical,
+        other @ (Verdict::NonCanonical | Verdict::Unmodelled(_)) => other,
+    })
+}
+
+/// A partial block that writes `m` in full and also marks it, or `None`
+/// where the block holds one item named `m`. "A method written in full
+/// without a `#[cfg]` is the block's in every build, so a mark of its name,
+/// under a `#[cfg]` or not, applies to nothing", and so does
+/// "`#[dispatch(default)]` under the very `#[cfg]` a written method of its
+/// name is under, spelled the same": each is one sentence on the mark's
+/// method name, under the mark's own `#[cfg]`, "with the impl written as
+/// before so that the sentence stands alone"
+/// (a-mark-beside-the-written-method-is-a-sentence.md). The cell is
+/// therefore judged as the block without the item beside, the sentence
+/// added where the mark is in this build. A method written under a `cfg`
+/// that does not hold, beside a mark without one, is the documented form,
+/// and the mark takes this build.
+///
+/// A mark that forwards beside a method written under the same `#[cfg]`
+/// is rustc's E0201, which `tests/ui` holds; the model writes none. The
+/// pairs are crossed with the subject, its variants, the trait's home and
+/// whether `m` is provided alone.
+fn beside_written(cell: &Cell) -> Option<Verdict> {
+    let path = cell.path.descriptor();
+    let beside = path.beside?;
+    let neutral = Cell {
+        s0: cell.s0,
+        s1: cell.s1,
+        s2: cell.s2,
+        home: cell.home,
+        path: cell.path,
+        qual: cell.qual,
+        ..Cell::neutral()
+    };
+    if *cell != neutral || !matches!(cell.qual, Qualifier::Plain | Qualifier::Provided) {
+        return Some(Verdict::NonCanonical);
+    }
+    let alone = verdict(&Cell {
+        path: beside.alone,
+        ..*cell
+    });
+    let pair = beside.pair(path.mark);
+    // `any()` is the model's `cfg` that does not hold, and `all()` one
+    // that does.
+    let holds = |predicate: Option<&str>| predicate != Some("any()");
+    let limit = if !holds(pair.mark_cfg) {
+        None
+    } else if pair.written_cfg.is_none() {
+        Some(Limit::MarkBesideWritten)
+    } else if pair.mark == "default" && pair.written_cfg == pair.mark_cfg {
+        Some(Limit::MarkBesideWrittenUnderCfg)
+    } else {
+        None
+    };
+    let Some(limit) = limit else {
+        return Some(alone);
+    };
+    let expected = Expected {
+        limit,
+        anchor: Anchor::BlockSignature,
+    };
+    Some(match alone {
+        Verdict::Pass => Verdict::Limit(vec![expected]),
+        Verdict::Limit(mut limits) => {
+            limits.push(expected);
+            Verdict::Limit(limits)
+        }
+        // A rejected cell predicts no sentence beside rustc's error.
+        Verdict::Rejected { .. } => Verdict::Unmodelled(
+            "a mark beside the written method of a forwarding no hand can write",
+        ),
         Verdict::Malformed(_) => Verdict::NonCanonical,
         other @ (Verdict::NonCanonical | Verdict::Unmodelled(_)) => other,
     })
