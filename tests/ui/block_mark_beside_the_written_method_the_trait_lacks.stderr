@@ -1,0 +1,13 @@
+error: `Store` has no method `purge_all`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`
+  --> tests/ui/block_mark_beside_the_written_method_the_trait_lacks.rs:29:8
+   |
+29 |     fn purge_all(&self) -> u32;
+   |        ^^^^^^^^^
+
+error[E0407]: method `purge_all` is not a member of trait `Store`
+  --> tests/ui/block_mark_beside_the_written_method_the_trait_lacks.rs:24:5
+   |
+24 | /     fn purge_all(&self) -> u32 {
+25 | |         1
+26 | |     }
+   | |_____^ not a member of trait `Store`

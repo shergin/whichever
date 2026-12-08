@@ -132,6 +132,12 @@ pub enum Limit {
     /// A partial block's mark on a method the trait does not have in the
     /// build the mark is in.
     MarkForNoMethod,
+    /// A partial block's mark beside a method of its name the block writes
+    /// in full without a `#[cfg]`.
+    MarkBesideWritten,
+    /// A partial block's `#[dispatch(default)]` under the very `#[cfg]` a
+    /// method of its name the block writes in full is under.
+    MarkBesideWrittenUnderCfg,
 }
 
 /// The way out of [`Limit::StarOverUnforwardable`] for a method that holds
@@ -236,8 +242,10 @@ impl Limit {
         Limit::MarkUnderCfgAttr,
         Limit::NoFieldMarked,
         // Before `MarkForNoMethod`, whose needle a restatement's sentence
-        // holds too.
+        // and the sentences of a mark beside the written method hold too.
         Limit::MarkForUnlistedMethod,
+        Limit::MarkBesideWritten,
+        Limit::MarkBesideWrittenUnderCfg,
         Limit::MarkForNoMethod,
     ];
 
@@ -545,6 +553,19 @@ impl Limit {
                 "so this mark applies to nothing",
                 "block_mark_for_no_method",
             ),
+            // The impl is written with the method the block writes, so the
+            // sentence stands alone
+            // (a-mark-beside-the-written-method-is-a-sentence.md).
+            Limit::MarkBesideWritten => entry(
+                "mark-beside-written-method",
+                "is written in full in this block, so this mark applies to nothing",
+                "block_mark_beside_the_written_method",
+            ),
+            Limit::MarkBesideWrittenUnderCfg => entry(
+                "mark-beside-written-method-under-cfg",
+                "is written in full in this block under the same `#[cfg]`",
+                "block_mark_beside_the_written_method_under_cfg",
+            ),
         };
         let (way_out, tail) = match self {
             Limit::Receiver => ("a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`", false),
@@ -640,6 +661,11 @@ impl Limit {
                 "a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`",
                 false,
             ),
+            Limit::MarkBesideWritten => (
+                "drop the mark or the method, or put the method under a `#[cfg]` the mark is not under",
+                false,
+            ),
+            Limit::MarkBesideWrittenUnderCfg => ("drop the mark or the method", false),
         };
         Entry {
             way_out,
@@ -679,7 +705,9 @@ impl Limit {
             | Limit::MarkUnderCfgAttr
             | Limit::NoFieldMarked
             | Limit::MarkForUnlistedMethod
-            | Limit::MarkForNoMethod => false,
+            | Limit::MarkForNoMethod
+            | Limit::MarkBesideWritten
+            | Limit::MarkBesideWrittenUnderCfg => false,
             Limit::ArmNamingNoVariant
             | Limit::FieldElsewhere
             | Limit::TwoFieldsNamed
@@ -765,7 +793,9 @@ impl Limit {
             | Limit::MarkUnderCfgAttr
             | Limit::NoFieldMarked
             | Limit::MarkForUnlistedMethod
-            | Limit::MarkForNoMethod => false,
+            | Limit::MarkForNoMethod
+            | Limit::MarkBesideWritten
+            | Limit::MarkBesideWrittenUnderCfg => false,
         }
     }
 

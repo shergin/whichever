@@ -1,0 +1,9 @@
+file: macros/src/partial.rs
+breaks: A partial block's `#[dispatch(default)]` under the very `#[cfg]` of a method of its name the block writes in full is reported and not followed, so no stand-in method is written beside the written one and its sentence stands alone, as `docs/decisions/a-mark-beside-the-written-method-is-a-sentence.md` says (#65).
+expect: killed
+witness: path=block-written-default-same
+
+find:
+            .filter(|mark| written.is_none_or(|written| written.overwrites(mark).is_none()))
+replace:
+            .filter(|mark| written.is_none_or(|written| written.overwrites(mark).is_some() || true))

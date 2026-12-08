@@ -264,7 +264,9 @@ fn takes(cell: &Cell, limit: Limit) -> String {
         | Limit::MarkUnderCfgAttr
         | Limit::NoFieldMarked
         | Limit::MarkForUnlistedMethod
-        | Limit::MarkForNoMethod => String::new(),
+        | Limit::MarkForNoMethod
+        | Limit::MarkBesideWritten
+        | Limit::MarkBesideWrittenUnderCfg => String::new(),
     }
 }
 
@@ -556,6 +558,12 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
             "the restatement of `Probe` lists no method `{}`",
             unclaimed_name(cell)
         ))),
+        // The method the mark is on, as the snapshots
+        // `block_mark_beside_the_written_method` and
+        // `block_mark_beside_the_written_method_under_cfg` name it.
+        Limit::MarkBesideWritten | Limit::MarkBesideWrittenUnderCfg => {
+            push(Some(String::from("`m` is written in full in this block")))
+        }
         // The way around a variant's mark, and a struct's field's, as the
         // snapshots `mark_under_cfg_attr_on_a_variant` and
         // `mark_under_cfg_attr_on_a_struct_field` spell them.

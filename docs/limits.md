@@ -405,6 +405,18 @@ A [partial impl block](partial-impl-blocks.md) is a trait impl with
   not list, which is left to the trait's default already, and add a
   method you mark to forward to the list
   ([restatements.md](restatements.md#marks-in-a-block-over-a-restatement)).
+- **A method is written in full or marked, not both, in any one build.**
+  A method written without a `#[cfg]` is the block's in every build, so
+  a mark of the same name, of any kind and under a `#[cfg]` or not, has
+  no build left to apply to. Without an error it would be ignored without
+  a word, where two methods of one name written by hand are rustc's E0201, "duplicate
+  definitions". You get an error on the mark's method name, and the impl
+  is still written with your method, so the error is the only one. Drop
+  the mark or the method, or put the method under a `#[cfg]` the mark is
+  not under: one method per build is right, and the mark applies in the
+  builds the written method leaves. For a method and a mark both under a
+  `#[cfg]`, see [`#[cfg]`](#cfg), and
+  [A method is written in full or marked, not both](partial-impl-blocks.md#a-method-is-written-in-full-or-marked-not-both).
 
 The `#[cfg]` rules for the other items a block cannot read are under
 [When and where you see the error](#when-and-where-you-see-the-error).
@@ -615,6 +627,21 @@ once, whatever attributes it has. See [options.md](options.md).
   every build depends on the feature outright and writes the mark
   without a `#[cfg]`. See
   [A trait method under `#[cfg]`](partial-impl-blocks.md#a-trait-method-under-cfg).
+- **A `#[dispatch(default)]` beside a method of its name written in full
+  is seen only under the same `#[cfg]`, spelled the same.** A macro
+  cannot evaluate a predicate, so the attribute compares their spelling.
+  `#[dispatch(default)]` under the very `#[cfg]` the written method is
+  under is an error on the mark. A mark that forwards, `*` or a list of
+  variants, under a `#[cfg]` that overlaps the written method's gets
+  rustc's own E0201, "duplicate definitions", on both methods, in
+  exactly the builds that have both. What is left unseen is
+  `#[dispatch(default)]` under a `#[cfg]` that overlaps the written
+  method's without being spelled the same, `unix` against
+  `not(windows)`: it writes nothing, so in the builds that have both,
+  your method stands and the mark does nothing. Write the two under
+  predicates that cannot both hold, such as `#[cfg(unix)]` and
+  `#[cfg(not(unix))]`. See
+  [A written method and a mark under `#[cfg]`](partial-impl-blocks.md#a-written-method-and-a-mark-under-cfg).
 - **A trait's items carry at most four distinct `#[cfg]` predicates.**
   The carrier macro is written once per combination of them, so you get
   the error on the fifth. Combine the predicates, or move the items under
@@ -731,8 +758,9 @@ them. These rules decide where and when you see it:
   own `#[cfg]`.** That covers a method without a body and without a
   mark; a mark that does not parse, carries an inherent method's option,
   or stands next to a second mark; `#[dispatch(default)]` on a method
-  with a body; a mark on a name the trait does not have; and a macro
-  invocation. Where the `cfg` is off, the block is read without the item
+  with a body; a mark on a name the trait does not have; a mark beside a
+  method of its name written in full, which follows the mark's `#[cfg]`;
+  and a macro invocation. Where the `cfg` is off, the block is read without the item
   and forwards as usual.
 - **A rejected enum is still emitted**, so the derives, `use`s and impl
   blocks around it still compile.

@@ -1,0 +1,17 @@
+error: `purge_all` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under
+  --> tests/ui/block_mark_beside_the_written_method_under_cfg.rs:54:8
+   |
+54 |     fn purge_all(&self) -> u32;
+   |        ^^^^^^^^^
+
+error: `rename` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method
+  --> tests/ui/block_mark_beside_the_written_method_under_cfg.rs:75:8
+   |
+75 |     fn rename(&self) -> u32;
+   |        ^^^^^^
+
+error: `wipe` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method
+   --> tests/ui/block_mark_beside_the_written_method_under_cfg.rs:107:8
+    |
+107 |     fn wipe(&self) -> u32;
+    |        ^^^^

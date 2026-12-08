@@ -10,7 +10,7 @@ use syn::{
     Token, TraitItem, Type,
 };
 
-use crate::builds::Builds;
+use crate::builds::{Builds, Predicate};
 use crate::marked::{BlockItem, Marked};
 use crate::options::{closest, ForwardingOptions, TraitMark};
 use crate::signatures::Signatures;
@@ -70,10 +70,7 @@ impl PartialBlock {
                 match written.entry(name.to_string()) {
                     MapEntry::Occupied(entry) => entry.into_mut().add(attrs),
                     MapEntry::Vacant(entry) => {
-                        entry.insert(Written {
-                            builds: Builds::of(attrs),
-                            span: item.span(),
-                        });
+                        entry.insert(Written::of(&item, attrs));
                     }
                 }
             }
@@ -106,6 +103,21 @@ impl PartialBlock {
             .unwrap_or_default()
     }
 
+    /// Returns the marks on the method `name` that the plan follows: every
+    /// mark but one a written method of the name leaves no build. A
+    /// `#[dispatch(default)]` under the very `#[cfg]` the method is written
+    /// under is in no build without that method and writes nothing in one
+    /// with it, so leaving it out changes no build; followed, it would ask
+    /// a required method for a default beside the method that stands. It is
+    /// `overwritten_marks`' to report.
+    pub(crate) fn followed(&self, name: &str) -> Vec<&BlockMethod> {
+        let written = self.written.get(name);
+        self.marked(name)
+            .iter()
+            .filter(|mark| written.is_none_or(|written| written.overwrites(mark).is_none()))
+            .collect()
+    }
+
     /// Returns the sentence of every mark on a method the trait does not
     /// have, in the block's order, each beside the `#[cfg]` attributes its
     /// mark is written under. A marked method is the engine's to write, and
@@ -123,15 +135,7 @@ impl PartialBlock {
         signatures: &Signatures,
         trait_ident: &Ident,
     ) -> Vec<(Vec<Attribute>, Error)> {
-        let methods: Vec<String> = signatures
-            .item
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                TraitItem::Fn(function) => Some(function.sig.ident.to_string()),
-                _ => None,
-            })
-            .collect();
+        let methods = method_names(signatures);
         let restated = signatures.remote.is_some();
         let head = |name: &str| {
             if restated {
@@ -167,6 +171,59 @@ impl PartialBlock {
         }
         sentences
     }
+
+    /// Returns the sentence of every mark that stands beside a method of
+    /// its name the block writes in full, where the written method leaves
+    /// the mark no build, in the block's order, each beside the `#[cfg]`
+    /// attributes its mark is written under. A method written without a
+    /// `#[cfg]` is the block's in every build, so a mark of its name, under
+    /// a `#[cfg]` or not, applies to nothing, where a hand's second method
+    /// of the name is rustc's E0201. A method written under a `#[cfg]`
+    /// leaves the other builds to a mark, which is the form the mark is for,
+    /// so only a `#[dispatch(default)]` under that very `#[cfg]`, spelled
+    /// the same, is reported: it writes nothing rustc could call a
+    /// duplicate, where a mark that forwards is written beside the method
+    /// and is rustc's to report. Two predicates that overlap without being
+    /// spelled alike cannot be told from here. A name the trait does not
+    /// have is `unclaimed_marks`' to report, and a written item that is not
+    /// a method is not what a mark stands beside.
+    pub(crate) fn overwritten_marks(
+        &self,
+        signatures: &Signatures,
+    ) -> Vec<(Vec<Attribute>, Error)> {
+        let known = method_names(signatures);
+        let mut sentences = vec![];
+        for (name, marks) in &self.marked {
+            let Some(written) = self.written.get(name) else {
+                continue;
+            };
+            if !known.contains(name) {
+                continue;
+            }
+            for mark in marks {
+                let message = match written.overwrites(mark) {
+                    Some(Overwritten::InEveryBuild) => format!("`{name}` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under"),
+                    Some(Overwritten::UnderTheSameCfg) => format!("`{name}` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method"),
+                    None => continue,
+                };
+                sentences.push((mark.cfgs(), Error::new(mark.ident().span(), message)));
+            }
+        }
+        sentences
+    }
+}
+
+/// Returns the names of the methods the carried trait has.
+fn method_names(signatures: &Signatures) -> Vec<String> {
+    signatures
+        .item
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            TraitItem::Fn(function) => Some(function.sig.ident.to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// One item of a partial block as read: a method the block marks, which
@@ -240,14 +297,65 @@ fn unread_invocation(invocation: &ImplItemMacro) -> Error {
 pub(crate) struct Written {
     pub(crate) builds: Builds,
     pub(crate) span: Span,
+    /// Whether the first item of the name is a method, which a mark of
+    /// that name stands beside; an associated type or const is in another
+    /// namespace or cannot share the name.
+    method: bool,
+    /// The `#[cfg]` predicate of each item of the name written under one,
+    /// as the text that tells two predicates apart.
+    predicates: Vec<String>,
 }
 
 impl Written {
+    /// Returns the record of `item`, the first of its name, written under
+    /// `attributes`.
+    fn of(item: &ImplItem, attributes: &[Attribute]) -> Self {
+        Self {
+            builds: Builds::of(attributes),
+            span: item.span(),
+            method: matches!(item, ImplItem::Fn(_)),
+            predicates: Predicate::of(attributes)
+                .iter()
+                .map(Predicate::key)
+                .collect(),
+        }
+    }
+
     /// Records one more item of the name, written under `attributes`.
     fn add(&mut self, attributes: &[Attribute]) {
         let written = std::mem::replace(&mut self.builds, Builds::Never);
         self.builds = written.or(Builds::of(attributes));
+        self.predicates
+            .extend(Predicate::of(attributes).iter().map(Predicate::key));
     }
+
+    /// Returns how the written method leaves `mark`, a mark on its name, no
+    /// build to apply in, when it does. A method written under a `#[cfg]`
+    /// leaves the other builds to a mark, and a mark that forwards under
+    /// that `#[cfg]` is written beside the method, where rustc reports the
+    /// two; a `#[dispatch(default)]` there writes nothing.
+    fn overwrites(&self, mark: &BlockMethod) -> Option<Overwritten> {
+        if !self.method {
+            return None;
+        }
+        if self.builds.is_every() {
+            return Some(Overwritten::InEveryBuild);
+        }
+        let under_the_same_cfg = matches!(mark, BlockMethod::Default { .. })
+            && Predicate::of(&mark.cfgs())
+                .is_some_and(|predicate| self.predicates.contains(&predicate.key()));
+        under_the_same_cfg.then_some(Overwritten::UnderTheSameCfg)
+    }
+}
+
+/// How a method written in full leaves a mark of its name no build.
+enum Overwritten {
+    /// The method is written without a `#[cfg]`, so it is the block's in
+    /// every build.
+    InEveryBuild,
+    /// The mark is `#[dispatch(default)]` under the very `#[cfg]` the
+    /// method is written under, spelled the same.
+    UnderTheSameCfg,
 }
 
 /// A method of a partial block marked `#[dispatch(..)]`.
@@ -674,5 +782,266 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// The sentences of the block's marks beside a method it writes in
+    /// full, each beside the `#[cfg]` attributes its mark is written under,
+    /// spelled.
+    fn overwritten(block: ItemImpl) -> Vec<(Vec<String>, String)> {
+        read(block)
+            .overwritten_marks(&store(None))
+            .into_iter()
+            .map(|(cfgs, error)| {
+                let cfgs = cfgs.iter().map(|attr| quote!(#attr).to_string()).collect();
+                (cfgs, error.to_string())
+            })
+            .collect()
+    }
+
+    fn in_every_build(name: &str) -> String {
+        format!("`{name}` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under")
+    }
+
+    fn under_the_same_cfg(name: &str) -> String {
+        format!("`{name}` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method")
+    }
+
+    #[test]
+    fn every_mark_beside_a_method_written_in_every_build_is_a_sentence() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn get(&self) -> u32;
+                #[dispatch(Disk)]
+                fn purge_all(&self) -> u32 { 2 }
+                fn purge_all(&self) -> u32 { 3 }
+            }
+        });
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![], in_every_build("get")),
+                (
+                    vec![quote!(#[cfg(unix)]).to_string()],
+                    in_every_build("get")
+                ),
+                (vec![], in_every_build("purge_all")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_default_mark_under_the_written_methods_cfg_is_a_sentence() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                #[cfg(unix)]
+                #[cfg(test)]
+                fn get(&self) -> u32 { 1 }
+                #[cfg(unix)]
+                #[cfg(test)]
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+                #[cfg(unix)]
+                fn purge_all(&self) -> u32 { 2 }
+                #[cfg(not(unix))]
+                fn purge_all(&self) -> u32 { 3 }
+                #[cfg(not(unix))]
+                #[dispatch(default)]
+                fn purge_all(&self) -> u32;
+            }
+        });
+        let unix = quote!(#[cfg(unix)]).to_string();
+        let test = quote!(#[cfg(test)]).to_string();
+        let not_unix = quote!(#[cfg(not(unix))]).to_string();
+        assert_eq!(
+            sentences,
+            vec![
+                (vec![unix, test], under_the_same_cfg("get")),
+                (vec![not_unix], under_the_same_cfg("purge_all")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_the_written_method_leaves_builds_to_is_not_a_sentence() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                // Written under a `cfg`, marked without one: the mark takes
+                // the other builds.
+                #[cfg(unix)]
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+                // Written under one `cfg`, left to the default under
+                // another.
+                #[cfg(unix)]
+                fn purge_all(&self) -> u32 { 2 }
+                #[cfg(not(unix))]
+                #[dispatch(default)]
+                fn purge_all(&self) -> u32;
+            }
+        });
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn a_forwarding_mark_under_the_written_methods_cfg_is_left_to_rustc() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                #[cfg(unix)]
+                fn get(&self) -> u32 { 1 }
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn get(&self) -> u32;
+                #[cfg(unix)]
+                fn purge_all(&self) -> u32 { 2 }
+                #[cfg(unix)]
+                #[dispatch(Disk)]
+                fn purge_all(&self) -> u32 { 3 }
+            }
+        });
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn a_predicate_spelled_otherwise_is_not_the_same_cfg() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                #[cfg(not(windows))]
+                fn get(&self) -> u32 { 1 }
+                #[cfg(unix)]
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+            }
+        });
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    #[test]
+    fn a_name_the_trait_does_not_have_is_left_to_unclaimed_marks() {
+        let block: ItemImpl = parse_quote! {
+            impl Store for Any {
+                fn wipe(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn wipe(&self) -> u32;
+            }
+        };
+        assert!(overwritten(block.clone()).is_empty());
+        assert_eq!(unclaimed(block, &store(None)), vec![(vec![], far("wipe"))]);
+    }
+
+    #[test]
+    fn a_written_item_that_is_not_a_method_is_not_beside_a_mark() {
+        let sentences = overwritten(parse_quote! {
+            impl Store for Any {
+                type get = u32;
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+                const purge_all: u32 = 0;
+                #[dispatch(*)]
+                fn purge_all(&self) -> u32;
+            }
+        });
+        assert!(sentences.is_empty(), "{sentences:?}");
+    }
+
+    /// The marks the plan follows on the method `name`, each spelled as
+    /// the kind of mark and the `#[cfg]` attributes it is written under.
+    fn followed(block: &PartialBlock, name: &str) -> Vec<(&'static str, Vec<String>)> {
+        block
+            .followed(name)
+            .into_iter()
+            .map(|mark| {
+                let kind = match mark {
+                    BlockMethod::Default { .. } => "default",
+                    BlockMethod::Forwarded(_) => "forwarded",
+                };
+                let cfgs = mark
+                    .cfgs()
+                    .iter()
+                    .map(|attr| quote!(#attr).to_string())
+                    .collect();
+                (kind, cfgs)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_plan_leaves_out_a_default_mark_under_the_written_methods_cfg() {
+        let block = read(parse_quote! {
+            impl Store for Any {
+                #[cfg(unix)]
+                fn get(&self) -> u32 { 1 }
+                #[cfg(unix)]
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+            }
+        });
+        assert!(followed(&block, "get").is_empty());
+    }
+
+    #[test]
+    fn the_plan_leaves_out_every_mark_beside_a_method_written_in_every_build() {
+        let block = read(parse_quote! {
+            impl Store for Any {
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(default)]
+                fn get(&self) -> u32;
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn get(&self) -> u32;
+                #[cfg(not(unix))]
+                #[dispatch(Disk)]
+                fn get(&self) -> u32 { 2 }
+            }
+        });
+        assert_eq!(block.marked("get").len(), 3);
+        assert!(followed(&block, "get").is_empty());
+    }
+
+    #[test]
+    fn the_plan_follows_a_mark_the_written_method_leaves_builds_to() {
+        let block = read(parse_quote! {
+            impl Store for Any {
+                // A mark without a `cfg` beside a method written under one.
+                #[cfg(unix)]
+                fn get(&self) -> u32 { 1 }
+                #[dispatch(*)]
+                fn get(&self) -> u32;
+                // A default under another `cfg`, and a forwarding mark
+                // under the same one, which rustc reports beside the method.
+                #[cfg(unix)]
+                fn purge_all(&self) -> u32 { 2 }
+                #[cfg(not(unix))]
+                #[dispatch(default)]
+                fn purge_all(&self) -> u32;
+                #[cfg(unix)]
+                #[dispatch(*)]
+                fn purge_all(&self) -> u32;
+                // A name the block does not write.
+                #[dispatch(default)]
+                fn wipe(&self) -> u32;
+                #[cfg(unix)]
+                #[dispatch(Disk)]
+                fn flush(&self) -> u32 { 3 }
+            }
+        });
+        let unix = quote!(#[cfg(unix)]).to_string();
+        let not_unix = quote!(#[cfg(not(unix))]).to_string();
+        assert_eq!(followed(&block, "get"), vec![("forwarded", vec![])]);
+        assert_eq!(
+            followed(&block, "purge_all"),
+            vec![
+                ("default", vec![not_unix]),
+                ("forwarded", vec![unix.clone()])
+            ]
+        );
+        assert_eq!(followed(&block, "wipe"), vec![("default", vec![])]);
+        assert_eq!(followed(&block, "flush"), vec![("forwarded", vec![unix])]);
+        assert!(followed(&block, "missing").is_empty());
     }
 }

@@ -1,0 +1,5 @@
+error: `purge_all` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under
+  --> tests/ui/struct_block_mark_beside_the_written_method.rs:35:8
+   |
+35 |     fn purge_all(&self) -> &'static str;
+   |        ^^^^^^^^^

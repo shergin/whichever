@@ -63,6 +63,60 @@ pub struct PathDescriptor {
     /// A mark the block holds for a method the trait does not have, beside
     /// what it says about `m`, if any.
     pub unclaimed: Option<Unclaimed>,
+    /// A second item named `m` the block holds beside the one the path
+    /// writes, a mark beside the method written in full or the method
+    /// beside a mark, if any.
+    pub beside: Option<Beside>,
+}
+
+/// A second item named `m` in a partial block, beside the path's own: a
+/// mark beside the method the block writes in full, or the method written
+/// in full beside the path's mark
+/// (a-mark-beside-the-written-method-is-a-sentence.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beside {
+    /// The `#[dispatch(..)]` the item beside carries, or `None` where it is
+    /// `m` written in full.
+    pub mark: Option<&'static str>,
+    /// The predicate of the `#[cfg]` the item beside is under, if any.
+    pub cfg: Option<&'static str>,
+    /// The predicate of the `#[cfg]` the path's own item is under, if any.
+    pub own_cfg: Option<&'static str>,
+    /// The path the cell forwards as, which is the block without the item
+    /// beside.
+    pub alone: Path,
+}
+
+impl Beside {
+    /// Returns the written method and the mark of the pair, whichever of
+    /// them the path writes; `own_mark` is the path's own mark, which is
+    /// the pair's where the item beside is the written method.
+    pub fn pair(&self, own_mark: Option<&'static str>) -> PairOfItems {
+        match self.mark {
+            Some(mark) => PairOfItems {
+                written_cfg: self.own_cfg,
+                mark_cfg: self.cfg,
+                mark,
+            },
+            None => PairOfItems {
+                written_cfg: self.cfg,
+                mark_cfg: self.own_cfg,
+                mark: own_mark.unwrap_or("default"),
+            },
+        }
+    }
+}
+
+/// The method a block writes in full and the mark of its name, as the
+/// block holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairOfItems {
+    /// The predicate of the `#[cfg]` the written method is under, if any.
+    pub written_cfg: Option<&'static str>,
+    /// The predicate of the `#[cfg]` the mark is under, if any.
+    pub mark_cfg: Option<&'static str>,
+    /// The `#[dispatch(..)]` the mark carries.
+    pub mark: &'static str,
 }
 
 /// A marked method of a partial block whose name the trait does not have.
@@ -113,10 +167,20 @@ impl Path {
             unread_cfg: None,
             follows_cfg: true,
             unclaimed: None,
+            beside: None,
         };
         let unclaimed = |name, mark, body| PathDescriptor {
             unclaimed: Some(Unclaimed { name, mark, body }),
             ..with(Site::Block, Form::Forwarded, None, false)
+        };
+        let mark_beside_written = |mark, cfg, own_cfg| PathDescriptor {
+            beside: Some(Beside {
+                mark: Some(mark),
+                cfg,
+                own_cfg,
+                alone: Path::BlockWritten,
+            }),
+            ..with(Site::Block, Form::Written, None, true)
         };
         match self {
             Path::Attribute => with(Site::Attribute, Form::Forwarded, None, false),
@@ -161,6 +225,21 @@ impl Path {
             Path::BlockStarTypo => unclaimed(TYPO, "*", false),
             Path::BlockDefaultUnconditional => PathDescriptor {
                 follows_cfg: false,
+                ..with(Site::Block, Form::Default, Some("default"), true)
+            },
+            Path::BlockWrittenDefault => mark_beside_written("default", None, None),
+            Path::BlockWrittenStar => mark_beside_written("*", None, None),
+            Path::BlockWrittenDefaultOff => mark_beside_written("default", Some("any()"), None),
+            Path::BlockWrittenDefaultSame => {
+                mark_beside_written("default", Some("all()"), Some("all()"))
+            }
+            Path::BlockWrittenOffDefault => PathDescriptor {
+                beside: Some(Beside {
+                    mark: None,
+                    cfg: Some("any()"),
+                    own_cfg: None,
+                    alone: Path::BlockDefault,
+                }),
                 ..with(Site::Block, Form::Default, Some("default"), true)
             },
         }

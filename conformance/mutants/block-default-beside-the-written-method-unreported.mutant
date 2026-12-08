@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: A partial block's `#[dispatch(default)]` under the very `#[cfg]` a method of its name the block writes in full is under, spelled the same, applies to nothing and is one sentence on the mark's method name, as `docs/decisions/a-mark-beside-the-written-method-is-a-sentence.md` says (#65).
+expect: killed
+witness: qual=provided path=block-written-default-same
+witness: path=block-written-default-same
+
+find:
+                    Some(Overwritten::UnderTheSameCfg) => format!("`{name}` is written in full in this block under the same `#[cfg]`, so this mark applies to nothing; drop the mark or the method"),
+replace:
+                    Some(Overwritten::UnderTheSameCfg) => continue,

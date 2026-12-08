@@ -5,6 +5,32 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A mark in a partial impl block beside a method of the same name written
+  in full, `#[dispatch(default)]`, `#[dispatch(*)]` or a list of
+  variants, under a `#[cfg]` or not, where the written method has no
+  `#[cfg]`, now gets an error on the mark's method name: "`purge_all` is
+  written in full in this block, so this mark applies to nothing; drop
+  the mark or the method, or put the method under a `#[cfg]` the mark is
+  not under" (#65). It used to build without a warning: the written
+  method stood and the mark was ignored, where two methods of one name
+  written by hand are rustc's E0201, "duplicate definitions". The impl is
+  still written as before, with the written method, so the error is the
+  only one, and it follows the mark's own `#[cfg]`. A method written
+  under a `#[cfg]` beside a mark under another, or without one, is still
+  right: the mark applies in the builds the written method leaves. When
+  both are under a `#[cfg]`, `#[dispatch(default)]` under the very same
+  one, spelled the same, gets "is written in full in this block under
+  the same `#[cfg]`", and a mark that forwards under an overlapping one
+  gets rustc's own E0201 on both methods in the builds that have both. A
+  macro cannot evaluate a predicate, so one case is left as a limit:
+  `#[dispatch(default)]` under a `#[cfg]` that overlaps the written
+  method's without being spelled the same, `unix` against `not(windows)`,
+  is not seen, and in the builds that have both the written method
+  stands. Write the two under predicates that cannot both hold. The
+  decision record "A mark beside the written method is a sentence" has
+  the reasons, and `docs/partial-impl-blocks.md`, `docs/limits.md`,
+  `docs/troubleshooting.md` and the crate docs say so. Five snapshots
+  are new, and none changed.
 - An error that spells the partial impl block to write now spells it
   `unsafe impl` for an `unsafe trait`: "write `type Item<'a> = ..;` in a
   `#[whichever::dispatch] unsafe impl Lend for Kind` block" (#66). It

@@ -775,7 +775,22 @@ errors of an impl an `ItemWriter` error withholds, and beside the shape
 errors of an enum whose every variant is rejected. The trait is the one
 this build's carrier holds, so a mark for a method the trait compiles out
 is such a mark unless it is under that `cfg` itself, and a restatement's is
-the list it gives, in whose words its sentence speaks. The inherent path keeps the block and the methods it could
+the list it gives, in whose words its sentence speaks. A mark beside a
+method of its name that the block writes in full is the other mark that
+applies to nothing, reported the same way
+(`PartialBlock::overwritten_marks`): `ItemWriter::plans` gives an item the
+block writes in every build no plan, so its marks were never read. What
+can be told from one expansion is a method written without a `cfg`, which
+leaves a mark of any kind no build, and `#[dispatch(default)]` under the
+very `cfg` a written method is under, compared as `Predicate::key` spells
+them (`Written` keeps each); a mark that forwards under such a `cfg` is
+written beside the user's method and is rustc's E0201, and predicates that
+overlap without being spelled alike are not seen. `Written::overwrites` is
+the one rule, and `ItemWriter::plans` follows only the marks it does not
+answer for (`PartialBlock::followed`): a `#[dispatch(default)]` that is
+reported is in no build without the written method, so following it would
+only ask a required method for a default, in a stand-in written beside the
+method that stands. The inherent path keeps the block and the methods it could
 forward, for the same reason, and a method it cannot forward stays as
 written, without its mark, or is dropped when it has no body; its sentence
 stands under the method's own `cfg` attributes, written beside the block
@@ -1771,6 +1786,53 @@ spell the header agree, and no cell was added. The mutant
 witnesses `ret=gat decl=unsafe` and `ret=vec-self qual=provided
 decl=unsafe` diverge on the wording. No line of `conformance/known.tsv` is
 added or deleted.
+
+### Stage 36: a mark beside the written method
+
+Status: landed on 2026-12-07, unreleased, on the branch
+`block-diagnostics`, with the record "A mark beside the written method is
+a sentence", which completes "A mark for no method is a sentence". A
+partial block could hold a method written in full and a mark of its name:
+`ItemWriter::plans` gives an item the block writes in every build no plan,
+so the mark was never read, and the written method stood without a word
+(#65). `Written` now keeps whether its items are methods and the `cfg`
+predicate of each, and `Written::overwrites` says how a written method
+leaves a mark no build: written without a `cfg`, for a mark of any kind,
+or beside a `#[dispatch(default)]` under the very `cfg`, as
+`Predicate::key` spells it. `PartialBlock::overwritten_marks` returns the
+sentence of each such mark, which `expand_implement` writes with those of
+`unclaimed_marks`, and `ItemWriter::plans` reads `PartialBlock::followed`,
+the marks `overwrites` does not answer for. Without that a reported
+`default` on a required method was also written as a stand-in beside the
+method that stands, rustc's E0201 and a second sentence, which the
+conformance matrix found in 40 cells before the change landed. A mark that
+forwards under the written method's `cfg` is written beside it and stays
+rustc's E0201. Seven unit tests pin `overwritten_marks` and three
+`followed`. The compile-fail cases `block_mark_beside_the_written_method`,
+`block_mark_beside_the_written_method_under_cfg`,
+`struct_block_mark_beside_the_written_method`,
+`block_forwarding_mark_beside_the_written_method_under_cfg`, which pins
+rustc's error, and `block_mark_beside_the_written_method_the_trait_lacks`
+are new; the behaviour test `a_written_method_beside_a_mark_that_is_off`
+in `conditional_methods_in_a_partial_block` runs the pair that was not
+run. No snapshot and no golden moved. The conformance matrix gains the
+`path` values `block-written-default`, `block-written-star`,
+`block-written-default-off`, `block-written-default-same` and
+`block-written-off-default` in the zone `marks-beside-written`, 140 cells,
+with the limits `mark-beside-written-method` and
+`mark-beside-written-method-under-cfg`; `census.txt` was blessed, the
+arrays redrawn. The mutants
+`block-mark-beside-the-written-method-unreported` and
+`block-default-beside-the-written-method-unreported` drop a sentence each,
+and `block-default-beside-the-written-method-followed` follows the
+reported mark again; their witnesses `path=block-written-default`,
+`s0=struct s1=none path=block-written-star`, `qual=provided
+path=block-written-default-same` and `path=block-written-default-same`
+diverge with a missing sentence and with the stand-in's E0201. No line of
+`conformance/known.tsv` is added or deleted. A build that compiled with a
+mark beside a method written in every build, or with a
+`#[dispatch(default)]` under the written method's `cfg`, no longer
+compiles, and says why.
 
 ## 5. Invariants every stage keeps
 

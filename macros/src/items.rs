@@ -205,12 +205,14 @@ impl<'a> ItemWriter<'a> {
             (TraitItem::Fn(function), _) => self.of.signatures.method(function),
             _ => return vec![],
         };
+        // A mark the written method leaves no build is reported, and not
+        // followed.
         let marked = self
             .of
             .block
-            .map(|block| block.marked(&name))
+            .map(|block| block.followed(&name))
             .unwrap_or_default();
-        for method in marked {
+        for method in &marked {
             let builds = Builds::of(&method.cfgs());
             if !builds.is_every() {
                 conditional_at.get_or_insert(method.span());

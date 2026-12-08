@@ -385,6 +385,27 @@ axis! {
         /// for a method this build's trait does not have, and is the
         /// sentence (a-mark-for-no-method-is-a-sentence.md).
         BlockDefaultUnconditional = "block-default-unconditional",
+        /// The block writes `m` itself and also holds
+        /// `#[dispatch(default)] fn m(..);`: the method written without a
+        /// `#[cfg]` is the block's in every build, so the mark applies to
+        /// nothing, one sentence on the mark's method name, and the impl is
+        /// written with the written method
+        /// (a-mark-beside-the-written-method-is-a-sentence.md).
+        BlockWrittenDefault = "block-written-default",
+        /// The same with `#[dispatch(*)] fn m(..);`.
+        BlockWrittenStar = "block-written-star",
+        /// The same `#[dispatch(default)]` under `#[cfg(any())]`, a `cfg`
+        /// that does not hold: the mark is in no build, so nothing is said,
+        /// and the cell forwards as `block-written` does.
+        BlockWrittenDefaultOff = "block-written-default-off",
+        /// `m` written and `#[dispatch(default)] fn m(..);` both under
+        /// `#[cfg(all())]`, spelled the same: the mark applies to nothing
+        /// in the builds the `cfg` holds in, its own sentence.
+        BlockWrittenDefaultSame = "block-written-default-same",
+        /// `m` written under `#[cfg(any())]` and `#[dispatch(default)] fn
+        /// m(..);` without a `#[cfg]`: the documented form, one method per
+        /// build, which forwards as `block-default` does.
+        BlockWrittenOffDefault = "block-written-off-default",
     }
 }
 

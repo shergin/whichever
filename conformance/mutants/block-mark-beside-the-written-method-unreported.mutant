@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: A partial block's mark beside a method of its name the block writes in full without a `#[cfg]` applies to nothing and is one sentence on the mark's method name, with the impl written with the written method, as `docs/decisions/a-mark-beside-the-written-method-is-a-sentence.md` and `docs/limits.md` say (#65).
+expect: killed
+witness: path=block-written-default
+witness: s0=struct s1=none path=block-written-star
+
+find:
+                    Some(Overwritten::InEveryBuild) => format!("`{name}` is written in full in this block, so this mark applies to nothing; drop the mark or the method, or put the method under a `#[cfg]` the mark is not under"),
+replace:
+                    Some(Overwritten::InEveryBuild) => continue,
