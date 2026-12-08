@@ -1268,6 +1268,7 @@ mod tests {
             mismatch: vec![],
             routes: vec![],
             mutable_routes: vec![],
+            forward: None,
         };
         // The body is the arm for the variants a named list leaves; under
         // `*` an enum's body holds the method's own arms instead, and

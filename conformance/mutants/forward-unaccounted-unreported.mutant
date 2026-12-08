@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: A partial block whose attribute gives `forward(..)` accounts for every method of the trait, and the methods it neither writes, marks nor lists are one sentence on `forward` naming all of them, with the impl still written, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=block-forward-missing
+witness: s0=struct s1=none path=block-forward-empty
+
+find:
+            .filter(|name| !entries.contains(name) && !accounted(name))
+replace:
+            .filter(|name| !entries.contains(name) && !accounted(name) && false)

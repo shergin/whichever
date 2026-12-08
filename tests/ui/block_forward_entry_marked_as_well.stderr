@@ -1,0 +1,5 @@
+error: `rotate` is marked in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list
+  --> tests/ui/block_forward_entry_marked_as_well.rs:24:37
+   |
+24 | #[whichever::dispatch(forward(name, rotate))]
+   |                                     ^^^^^^

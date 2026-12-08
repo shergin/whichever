@@ -68,6 +68,16 @@ pub(crate) fn expand_implement(input: ImplementInput) -> Result<TokenStream2> {
             quote_spanned! { *site => #(#cfgs)* #sentence }
         })
         .collect();
+    // A block that lists the methods it forwards as they are, `forward(..)`,
+    // accounts for every method of the trait; what it leaves out, and what
+    // its list gets wrong, is said beside the impl too, which forwards what
+    // the block does not hold either way.
+    let unaccounted = match (&block, &options.forward) {
+        (Some(block), Some(list)) => combined(block.unaccounted(list, &signatures, trait_ident))
+            .map(|error| error.to_compile_error()),
+        _ => None,
+    };
+    let idle_marks = quote_spanned! { *site => #idle_marks #unaccounted };
     // The impl's header: the partial block's when there is one, or the
     // subject's own, where an `unsafe trait` is implemented by an `unsafe
     // impl`.

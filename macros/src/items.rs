@@ -212,10 +212,18 @@ impl<'a> ItemWriter<'a> {
             .block
             .map(|block| block.followed(&name))
             .unwrap_or_default();
+        // Where the first conditional item of the block names the method,
+        // as the user wrote it, for a sentence about the builds it leaves.
+        let mut named_at = self
+            .of
+            .block
+            .and_then(|block| block.written(&name))
+            .map(|written| written.name);
         for method in &marked {
             let builds = Builds::of(&method.cfgs());
             if !builds.is_every() {
                 conditional_at.get_or_insert(method.span());
+                named_at.get_or_insert(method.ident().span());
                 written = written.or(builds);
             }
         }
@@ -260,11 +268,39 @@ impl<'a> ItemWriter<'a> {
             }
         }
         if !taken {
-            plans.push(ItemPlan::Method {
-                method: function,
-                forwarded: None,
-                complement: rest,
-            });
+            // A block that lists what it forwards, `forward(..)`, forwards
+            // a method where the list or a mark says so and nowhere else.
+            // In the builds a conditional item of the block leaves, a
+            // method the list does not name is the trait's default, as a
+            // hand's impl has it there, and a required one has no body to
+            // take, which is said where those builds are. A method no item
+            // of the block holds is forwarded listed or not: unlisted it is
+            // reported, and the impl stays whole beside its sentence.
+            let unlisted = self
+                .of
+                .options
+                .forward
+                .as_ref()
+                .is_some_and(|list| list.entry(function.ident()).is_none());
+            match rest {
+                Some(leftover) if unlisted => {
+                    if !function.may_be_left_to_default() {
+                        plans.push(ItemPlan::Rejected {
+                            method: function,
+                            error: Error::new(
+                                named_at.unwrap_or(leftover.span),
+                                format!("`{}` has no default body in `{}`, and this block holds it under a `#[cfg]` only, so the other builds have nothing for it; list it in `forward(..)` to forward it there, or write it for them too", function.ident(), self.of.trait_ident),
+                            ),
+                            builds: leftover.attribute(),
+                        });
+                    }
+                }
+                rest => plans.push(ItemPlan::Method {
+                    method: function,
+                    forwarded: None,
+                    complement: rest,
+                }),
+            }
         }
         plans
     }
@@ -426,6 +462,24 @@ impl<'a> ItemWriter<'a> {
             return Ok(error_body(&signature, carried(), error.clone()));
         }
         let written = forward_trait_method(self.of, method, signature.clone(), forwarded, renaming);
+        // A method the block lists in `forward(..)` is asked for by its
+        // name there, so what stops it is said on that name. The trait's
+        // own tokens may be another crate's, which no sentence can point
+        // into, and the sentence would land on the block's header without
+        // saying which method it means.
+        let entry = match forwarded {
+            Some(_) => None,
+            None => self
+                .of
+                .options
+                .forward
+                .as_ref()
+                .and_then(|list| list.entry(method.ident())),
+        };
+        let written = written.map_err(|error| match entry {
+            Some(entry) => at_entry(error, entry),
+            None => error,
+        });
         Ok(written.unwrap_or_else(|error| error_body(&signature, carried(), error)))
     }
 
@@ -440,6 +494,21 @@ impl<'a> ItemWriter<'a> {
         let carried = method.carried_attributes();
         Ok(error_body(&signature, carried, error))
     }
+}
+
+/// Returns `error` with every sentence of it written on `entry`, a method's
+/// name in the block's `forward(..)` list.
+fn at_entry(error: Error, entry: &Ident) -> Error {
+    let mut sentences = error
+        .into_iter()
+        .map(|sentence| Error::new(entry.span(), sentence.to_string()));
+    let mut moved = sentences
+        .next()
+        .expect("an error holds at least one sentence");
+    for sentence in sentences {
+        moved.combine(sentence);
+    }
+    moved
 }
 
 /// Writes `signature` with `error`'s sentence as its body: rustc treats a

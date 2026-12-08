@@ -252,6 +252,29 @@ pub(crate) struct TraitOptions {
     /// variants, `via_mut(Variant = .get_mut(), ..)`, over the variants'
     /// own.
     pub(crate) mutable_routes: Vec<(Ident, Route)>,
+    /// The methods a partial impl block forwards as they are, `forward(a,
+    /// b)`, which only a block's attribute takes. With it the block
+    /// accounts for every method of the trait.
+    pub(crate) forward: Option<ForwardList>,
+}
+
+/// `forward(name, ..)` on a partial impl block's attribute: the methods the
+/// block neither writes nor marks and forwards as they are, by name. A block
+/// that gives the list accounts for every method of the trait, so that a
+/// method the trait gains is reported and not forwarded unseen.
+pub(crate) struct ForwardList {
+    /// The `forward` keyword, which a message about the list as a whole is
+    /// written on.
+    pub(crate) key: Ident,
+    pub(crate) names: Vec<Ident>,
+}
+
+impl ForwardList {
+    /// Returns the list's entry for the method `name`, the first when it is
+    /// listed twice.
+    pub(crate) fn entry(&self, name: &Ident) -> Option<&Ident> {
+        self.names.iter().find(|entry| *entry == name)
+    }
 }
 
 impl TraitOptions {
@@ -277,6 +300,9 @@ impl TraitOptions {
             if !self.mutable_routes.iter().any(|(known, _)| *known == name) {
                 self.mutable_routes.push((name, route));
             }
+        }
+        if self.forward.is_none() {
+            self.forward = other.forward;
         }
     }
 
@@ -480,6 +506,9 @@ impl ToTokens for TraitOptions {
                 .map(|(variant, route)| quote!(#variant = #route));
             parts.push(quote!(via_mut(#(#pairs),*)));
         }
+        if let Some(ForwardList { key, names }) = &self.forward {
+            parts.push(quote!(#key(#(#names),*)));
+        }
         tokens.extend(quote!(#(#parts),*));
     }
 }
@@ -567,6 +596,9 @@ impl DispatchAttribute {
             mismatch,
             routes,
             mutable_routes,
+            // Taken off the subject's own attribute, with its sentence,
+            // before this is asked.
+            forward: _,
         } = &self.options;
         let (span, spelled) = if let Some(fixed) = overrides.first() {
             let name = fixed.name.to_string();
@@ -662,6 +694,7 @@ impl DispatchAttribute {
             mismatch: vec![],
             routes: vec![],
             mutable_routes: vec![],
+            forward: None,
         };
         let mut subject = SubjectOptions::default();
         let mut listed = vec![];
@@ -692,6 +725,19 @@ impl DispatchAttribute {
                     }
                     options.mismatch.push((pair.key, pair.value));
                 }
+                return Ok(());
+            }
+            if key == "forward" && input.peek(syn::token::Paren) {
+                if options.forward.is_some() {
+                    return Err(given_twice(&key));
+                }
+                let content;
+                parenthesized!(content in input);
+                let names = Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
+                options.forward = Some(ForwardList {
+                    key,
+                    names: names.into_iter().collect(),
+                });
                 return Ok(());
             }
             if (key == "via" || key == "via_mut") && input.peek(syn::token::Paren) {
@@ -735,7 +781,7 @@ impl DispatchAttribute {
                         Reader::Subject(Words::Enum) => format!("unknown option `{key}`; the options are `Name = Type` for an associated type, `Name = value` for an associated const, `mismatch(method = expr)`, `via(Variant = route)`, `via_mut(Variant = route)`, `from = false`, `try_from = true`, `into = Target` and `remote = path`"),
                         // The conversions and the mismatch are an enum's.
                         Reader::Subject(Words::Struct) => format!("unknown option `{key}`; the options of a struct are `Name = Type` for an associated type, `Name = value` for an associated const, `via(field = route)`, `via_mut(field = route)` and `remote = path`"),
-                        Reader::Block => format!("unknown option `{key}`; a block's attribute takes the trait's options: `Name = Type` for an associated type, `Name = value` for an associated const, `mismatch(method = expr)` and a route, `via(name = route)` or `via_mut(name = route)`"),
+                        Reader::Block => format!("unknown option `{key}`; a block's attribute takes the trait's options: `Name = Type` for an associated type, `Name = value` for an associated const, `mismatch(method = expr)`, a route, `via(name = route)` or `via_mut(name = route)`, and `forward(method, ..)` for the methods the block forwards as they are"),
                     },
                 ));
             }
@@ -1876,7 +1922,7 @@ mod tests {
         );
         assert_eq!(
             block("Unit = u8, inline"),
-            "unknown option `inline`; a block's attribute takes the trait's options: `Name = Type` for an associated type, `Name = value` for an associated const, `mismatch(method = expr)` and a route, `via(name = route)` or `via_mut(name = route)`"
+            "unknown option `inline`; a block's attribute takes the trait's options: `Name = Type` for an associated type, `Name = value` for an associated const, `mismatch(method = expr)`, a route, `via(name = route)` or `via_mut(name = route)`, and `forward(method, ..)` for the methods the block forwards as they are"
         );
         assert!(read("Lend, Item<'a> = &'a A", Words::Enum).starts_with(
             "`Item<..>` is a generic associated type, which only the enum can declare"
@@ -2007,5 +2053,104 @@ mod tests {
             "a method without a `Self` argument has no mismatch: {}",
             errors[0]
         );
+    }
+
+    /// The names of a block's `forward(..)` list, spelled, or `None` for a
+    /// block without one.
+    fn forwarded(options: &TraitOptions) -> Option<Vec<String>> {
+        options
+            .forward
+            .as_ref()
+            .map(|list| list.names.iter().map(ToString::to_string).collect())
+    }
+
+    #[test]
+    fn a_blocks_attribute_lists_the_methods_it_forwards() {
+        let listed: TraitOptions = syn::parse_str("forward(name, audit)").unwrap();
+        assert_eq!(
+            forwarded(&listed),
+            Some(vec!["name".to_owned(), "audit".to_owned()])
+        );
+        let list = listed.forward.as_ref().unwrap();
+        assert_eq!(list.key, "forward");
+        let audit: Ident = parse_quote!(audit);
+        assert_eq!(
+            list.entry(&audit).map(ToString::to_string),
+            Some("audit".to_owned())
+        );
+        let wipe: Ident = parse_quote!(wipe);
+        assert!(list.entry(&wipe).is_none());
+        let empty: TraitOptions = syn::parse_str("forward()").unwrap();
+        assert_eq!(forwarded(&empty), Some(vec![]), "an empty list is a list");
+        let trailing: TraitOptions = syn::parse_str("forward(name, audit,)").unwrap();
+        assert_eq!(forwarded(&trailing).map(|names| names.len()), Some(2));
+        let none: TraitOptions = syn::parse_str("Unit = u8").unwrap();
+        assert_eq!(
+            forwarded(&none),
+            None,
+            "without the option a block is as it was"
+        );
+        let beside: TraitOptions =
+            syn::parse_str("Unit = u8, forward(name), mismatch(same = false)").unwrap();
+        assert_eq!(forwarded(&beside), Some(vec!["name".to_owned()]));
+        assert_eq!(beside.overrides.len(), 1);
+        assert_eq!(beside.mismatch.len(), 1);
+        assert_eq!(
+            message(syn::parse_str::<TraitOptions>(
+                "forward(name), forward(audit)"
+            )),
+            "`forward` is given twice"
+        );
+        assert!(
+            syn::parse_str::<TraitOptions>("forward(name::other)").is_err(),
+            "an entry is a method's name"
+        );
+        // An entry listed twice is told by the block, which knows the
+        // trait; the grammar keeps both.
+        let twice: TraitOptions = syn::parse_str("forward(name, name)").unwrap();
+        assert_eq!(forwarded(&twice).map(|names| names.len()), Some(2));
+    }
+
+    #[test]
+    fn a_forward_list_survives_the_trip_through_tokens() {
+        // A block's options travel to the carrier as tokens and are read
+        // again on the other side.
+        for spelled in [
+            "forward(name, audit)",
+            "forward()",
+            "forward(name, audit,)",
+            "Unit = u8, forward(name), via(inner = .0)",
+        ] {
+            let options: TraitOptions = syn::parse_str(spelled).unwrap();
+            let tokens = options.to_token_stream();
+            let again: TraitOptions = syn::parse2(tokens.clone())
+                .unwrap_or_else(|error| panic!("`{tokens}` reads again: {error}"));
+            assert_eq!(forwarded(&again), forwarded(&options), "{spelled}");
+            assert_eq!(again.to_token_stream().to_string(), tokens.to_string());
+        }
+        let listed: TraitOptions = syn::parse_str("forward(name, audit,)").unwrap();
+        assert_eq!(
+            listed.to_token_stream().to_string().replace(' ', ""),
+            "forward(name,audit)"
+        );
+    }
+
+    #[test]
+    fn a_forward_list_is_kept_when_options_are_absorbed() {
+        let mut first: TraitOptions = syn::parse_str("forward(name)").unwrap();
+        first.absorb(syn::parse_str("forward(audit)").unwrap());
+        assert_eq!(forwarded(&first), Some(vec!["name".to_owned()]));
+        let mut bare: TraitOptions = syn::parse_str("Unit = u8").unwrap();
+        bare.absorb(syn::parse_str("forward(audit)").unwrap());
+        assert_eq!(forwarded(&bare), Some(vec!["audit".to_owned()]));
+    }
+
+    #[test]
+    fn the_subjects_own_attribute_reads_a_forward_list_for_its_sentence() {
+        // The enum's or the struct's own attribute reads the option, and
+        // the expansion tells it and takes it off.
+        let attribute = attribute("Store, forward(name)");
+        assert!(attribute.path.is_some());
+        assert_eq!(forwarded(&attribute.options), Some(vec!["name".to_owned()]));
     }
 }

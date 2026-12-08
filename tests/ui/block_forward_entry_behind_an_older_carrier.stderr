@@ -1,0 +1,5 @@
+error: `Size` has no method `shrink`, so `forward(..)` has nothing to forward by that name; a method under a `#[cfg]` that does not hold in this build is marked in the block under that `#[cfg]`, until the trait's crate is built with this `whichever`
+  --> tests/ui/block_forward_entry_behind_an_older_carrier.rs:36:37
+   |
+36 | #[whichever::dispatch(forward(size, shrink))]
+   |                                     ^^^^^^

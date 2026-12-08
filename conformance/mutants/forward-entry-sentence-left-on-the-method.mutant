@@ -1,0 +1,11 @@
+file: macros/src/items.rs
+breaks: A method a partial block lists in `forward(..)` that cannot be forwarded has its sentence on its name in the list, where the trait's own tokens may be another crate's, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: recv=rc path=block-forward home=crate
+witness: s0=struct s1=none recv=rc path=block-forward
+
+find:
+            Some(entry) => at_entry(error, entry),
+replace:
+            Some(entry) if false => at_entry(error, entry),
+            Some(_) => error,

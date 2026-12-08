@@ -1,0 +1,11 @@
+error: `get` has no default body in `Store`, and this block holds it under a `#[cfg]` only, so the other builds have nothing for it; list it in `forward(..)` to forward it there, or write it for them too
+  --> tests/ui/block_forward_required_method_held_under_a_cfg_only.rs:47:8
+   |
+47 |     fn get(&self) -> u32 {
+   |        ^^^
+
+error: `peek` has no default body in `Store`, and this block holds it under a `#[cfg]` only, so the other builds have nothing for it; list it in `forward(..)` to forward it there, or write it for them too
+  --> tests/ui/block_forward_required_method_held_under_a_cfg_only.rs:66:8
+   |
+66 |     fn peek(&self) -> u32;
+   |        ^^^^

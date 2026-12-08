@@ -1,0 +1,5 @@
+error: `audit` is a method of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+  --> tests/ui/block_forward_leaving_a_method_out.rs:34:23
+   |
+34 | #[whichever::dispatch(forward(name))]
+   |                       ^^^^^^^

@@ -1,0 +1,5 @@
+error: `forward(..)` lists the methods a partial impl block forwards as they are, and goes on the block's attribute; the struct's own attribute forwards every method of the trait
+  --> tests/ui/struct_forward_on_its_own_attribute.rs:17:30
+   |
+17 | #[whichever::dispatch(Store, forward(name))]
+   |                              ^^^^^^^

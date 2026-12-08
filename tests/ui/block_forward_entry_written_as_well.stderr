@@ -1,0 +1,5 @@
+error: `get` is written in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list
+  --> tests/ui/block_forward_entry_written_as_well.rs:25:37
+   |
+25 | #[whichever::dispatch(forward(name, get))]
+   |                                     ^^^

@@ -928,6 +928,134 @@ A mark that forwards, beside a method written under a `#[cfg]` that
 overlaps its own, gets rustc's E0201, "duplicate definitions with name
 `purge_all`", instead, on both methods.
 
+### "is a method of `Store` that this block does not write, mark or list"
+
+```text
+error: `audit` is a method of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+```
+
+It points at `forward` in the attribute of a
+[partial impl block][partial-impl-blocks]. When several methods are
+missing, one error names them all: "`audit` and `rotate` are methods of
+`Store` that ..", ending "list each to forward it as it is".
+
+**What it means.** The block's attribute has `forward(..)`, which lists
+the methods the block forwards as they are. With it, every method of the
+trait, required or provided, has to be written in the block, marked in
+it or named in the list. This one is none of these, usually because the
+trait gained it since the block was written. Without the option, it
+would be forwarded as it is, and a wrapper that retries or checks its
+other methods would pass it on unwrapped without a word. The impl is
+still written, forwarding the method, so this error is the only one.
+
+**The fix.** Decide what the block does with the method:
+
+- **Forward it as it is:** add its name to `forward(..)`.
+- **Wrap it, or give it a body of the block's own:** write it in the
+  block.
+- **Keep the trait's default**, for a provided method: mark it
+  `#[dispatch(default)]` in the block, with no body.
+
+If the block should forward every new method without asking, take
+`forward(..)` off. See
+[Account for every method with `forward(..)`][partial-impl-blocks-forward].
+
+### "so `forward(..)` has nothing to forward by that name", "is listed twice in `forward(..)`" or "is written in this block without a `#[cfg]`"
+
+```text
+error: `Store` has no method `adit`, so `forward(..)` has nothing to forward by that name; did you mean `audit`?
+error: `name` is listed twice in `forward(..)`; list it once
+error: `get` is written in this block without a `#[cfg]`, so it is the block's in every build and `forward(..)` has none to forward it in; drop it from the list
+```
+
+Each points at one entry of `forward(..)` on a
+[partial impl block][partial-impl-blocks].
+
+**What it means.**
+
+- **"has nothing to forward by that name":** the trait has no method of
+  that name, often after a rename or a typo. With no close name, the
+  error ends "name a method of the trait, or drop the entry". Over a
+  [restatement][glossary-restatement], it begins "the restatement of
+  `Store` lists no method" and ends "list `adit` there to forward it",
+  because the trait the block reads is the restatement's list. Behind a
+  [carrier macro][glossary-carrier-macro] written by an older
+  `whichever`, a method the trait has under a `#[cfg]` that is off in
+  this build gets this error too, ending "a method under a `#[cfg]` that
+  does not hold in this build is marked in the block under that
+  `#[cfg]`, until the trait's crate is built with this `whichever`".
+- **"is listed twice":** the name is in the list more than once.
+- **"is written in this block without a `#[cfg]`"**, or "is marked in
+  this block without a `#[cfg]`": the block holds the method in every
+  build, so the entry has no build to forward it in. A method the block
+  writes or marks under a `#[cfg]` may be listed: that means "forward it
+  in the builds where the `#[cfg]` is off".
+
+**The fix.**
+
+- **A rename or a typo:** write the name as the trait has it.
+- **A removed method, or a name listed twice:** drop the entry.
+- **Over a restatement:** list the method in the restatement, or drop
+  the entry.
+- **Behind an older carrier macro:** drop the entry and mark the method
+  in the block under the trait method's `#[cfg]`, or build the trait's
+  crate with this version of `whichever`. See
+  [`forward(..)` and `#[cfg]`][partial-impl-blocks-forward-cfg].
+- **Written or marked without a `#[cfg]`:** keep the one you mean. Drop
+  the entry to keep the block's method, or drop the method to forward it
+  as it is.
+
+A listed method that cannot be forwarded, such as one that takes
+`self: Arc<Self>`, gets its usual error, such as "this receiver type is
+not supported", on its name in the list.
+
+### "has no default body in `Store`, and this block holds it under a `#[cfg]` only"
+
+```text
+error: `get` has no default body in `Store`, and this block holds it under a `#[cfg]` only, so the other builds have nothing for it; list it in `forward(..)` to forward it there, or write it for them too
+```
+
+It points at a method of a [partial impl block][partial-impl-blocks]
+whose attribute has `forward(..)`, in the builds where the method's
+`#[cfg]` is off.
+
+**What it means.** With `forward(..)`, the block forwards what the list
+names and what it marks, and nothing else, so that nothing is forwarded
+that nobody named. The block writes or marks `get` under a `#[cfg]`, and
+the list does not name it. So where that `#[cfg]` is off, the block has
+nothing for `get`, and the trait gives it no default to fall back on. A
+hand-written impl gets rustc's E0046, "not all trait items implemented",
+in the same builds. A provided method in the same place gets no error:
+it runs the trait's default there.
+
+**The fix.**
+
+- **Forward it in the other builds:** add its name to `forward(..)`.
+  Listing a method the block writes under a `#[cfg]` is right, and means
+  "forward it where the `#[cfg]` is off".
+- **Give the other builds their own:** write the method a second time,
+  under the opposite `#[cfg]`.
+
+See [`forward(..)` and `#[cfg]`][partial-impl-blocks-forward-cfg].
+
+### "`forward(..)` lists the methods a partial impl block forwards as they are, and goes on the block's attribute"
+
+```text
+error: `forward(..)` lists the methods a partial impl block forwards as they are, and goes on the block's attribute; the struct's own attribute forwards every method of the trait
+```
+
+On an enum, it reads "the enum's own attribute".
+
+**What it means.** `forward(..)` is on the struct's or the enum's own
+attribute. That attribute forwards every method of the trait, so there
+is no block for the list to speak of. The impl is still written,
+without the option, so this error is the only one.
+
+**The fix.** To wrap some methods and be stopped when the trait gains
+one, take the trait off the struct's attribute, and write a partial impl
+block with `forward(..)` on its attribute. Otherwise, drop the option.
+See [Account for every method with `forward(..)`][partial-impl-blocks-forward].
+
 ### Other errors on a trait method
 
 The other one-sentence errors on a method, about `Self` in a return
@@ -1279,6 +1407,8 @@ reproduces the error helps most.
 [partial-impl-blocks]: partial-impl-blocks.md
 [partial-impl-blocks-call]: partial-impl-blocks.md#call-the-payloads-from-a-method-you-wrote
 [partial-impl-blocks-cfg]: partial-impl-blocks.md#a-trait-method-under-cfg
+[partial-impl-blocks-forward]: partial-impl-blocks.md#account-for-every-method-with-forward
+[partial-impl-blocks-forward-cfg]: partial-impl-blocks.md#forward-and-cfg
 [partial-impl-blocks-header]: partial-impl-blocks.md#the-impl-header
 [partial-impl-blocks-names]: partial-impl-blocks.md#which-names-must-be-in-scope
 [partial-impl-blocks-written-and-marked]: partial-impl-blocks.md#a-written-method-and-a-mark-under-cfg

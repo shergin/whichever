@@ -1,0 +1,19 @@
+[package]
+name = "smoke-forward"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+whichever = { path = "../.." }
+smoke-traits = { path = "../traits" }
+
+# `unaccounted` adds a block that lists what it forwards and was written
+# before `Ledger` gained `audit`; `check.py` builds it with and without
+# `smoke-traits/audit`.
+[features]
+unaccounted = []
+
+# A `cfg` of `smoke-traits` must never reach this crate.
+[lints.rust]
+unexpected_cfgs = "deny"

@@ -5,6 +5,55 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A partial impl block's attribute now takes `forward(name, ..)`, the
+  methods the block forwards as they are (#49). Without it, a method the
+  block does not hold is forwarded, a method the trait gains later
+  included, so a wrapper whose block wraps its methods with a retry, a
+  check or a lock passes a new method on unwrapped, and nothing says so.
+  With it, the block accounts for every method of the trait: each
+  method, required or provided, is written in the block, marked in it or
+  named in the list, and `forward()` with an empty list has every method
+  written or marked. A method the block leaves out is one error on
+  `forward`, naming all such methods, since an upgrade of the trait's
+  crate can add several at once: "`audit` is a method of `Store` that
+  this block does not write, mark or list, and `forward(..)` has the
+  block account for every method; list it to forward it as it is, write
+  it in the block, or leave a provided method to the trait's default
+  with `#[dispatch(default)]`". An entry is an error on its own name when
+  the trait has no such method, with "did you mean" where one is a typo
+  away, when it is listed twice, and when the block writes or marks the
+  method without a `#[cfg]`: "`get` is written in this block without a
+  `#[cfg]`, so it is the block's in every build and `forward(..)` has
+  none to forward it in; drop it from the list". A listed method that cannot be forwarded gets its usual
+  error on its name in the list, where it used to land on the block's
+  header when the trait is another crate's. The impl is still written,
+  forwarding what the block does not hold, so each error is the only
+  one. An entry for a method the trait has under a `#[cfg]` that is off
+  in this build is passed over, so the list needs no `#[cfg]`; behind a
+  carrier macro written by an older `whichever` it is an error that says
+  to mark the method under that `#[cfg]`. A method the block writes or
+  marks under a `#[cfg]` of its own accounts for it in every build, since
+  features are unified across a build. With the list, a block forwards
+  what the list names and what it marks, and nothing else, so that
+  nothing is forwarded that nobody named. In the builds where such an
+  item's `#[cfg]` is off, the method is forwarded if the list names it
+  too; otherwise a provided method runs the trait's default, as in a
+  hand-written impl, and a required one is an error there, on the item:
+  "`get` has no default body in `Store`, and this block holds it under a
+  `#[cfg]` only, so the other builds have nothing for it; list it in
+  `forward(..)` to forward it there, or write it for them too", where a
+  hand-written impl gets rustc's E0046. A block without the option
+  forwards such a method there, as before. Methods only: associated types and
+  consts need no entry. An enum's block works the same way, over a
+  restatement the trait is the list the restatement gives, and on the
+  enum's or the struct's own attribute the option is an error. A wrapper
+  that only passes calls on leaves the option off. The decision record
+  "A block may account for every method" has the reasons, and
+  `docs/partial-impl-blocks.md`, `docs/options.md`, `docs/structs.md`,
+  `docs/limits.md`, `docs/troubleshooting.md`, `docs/glossary.md`,
+  `docs/comparison.md` and the crate docs say so. Fifteen snapshots are
+  new, and one changed: `block_unknown_option`, whose sentence now lists
+  the option.
 - The carrier macro that `#[dispatchable]` leaves next to a trait now
   names the methods each build of the trait leaves out under a `#[cfg]`.
   A partial impl block reads the names to tell a mark for such a method

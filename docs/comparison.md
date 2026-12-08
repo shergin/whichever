@@ -209,7 +209,12 @@ whichever way you write the impl:
   methods a macro writes inside your impl. So `delegate`'s "if listed"
   becomes "if listed, and Clippy tells you when one is not". The lint is
   off by default; turn it on with
-  `#[deny(clippy::missing_trait_methods)]`.
+  `#[deny(clippy::missing_trait_methods)]`. Clippy does not look at an
+  impl that a macro writes whole, so the lint reports nothing on the
+  impls `whichever` writes. There, `forward(..)` on a partial impl block's
+  attribute is the check: the block must account for every method of
+  the trait, and a new one stops the build
+  ([Account for every method](partial-impl-blocks.md#account-for-every-method-with-forward)).
 - **`auto_impl`, for a pointer.** Put `#[auto_impl(&, Box, Arc)]` on a
   trait you own, and it writes the blanket impls, such as
   `impl<T: Trait> Trait for Box<T>`, that forward through the pointer.

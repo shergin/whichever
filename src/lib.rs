@@ -1340,9 +1340,157 @@
 //!   may hold arms of the enum's own, which is the way to have code around
 //!   a `match` with your arms; see [Code around the
 //!   `match`](#code-around-the-match).
+//! - **With `forward(..)`**, the block must also account for every method
+//!   of the trait, and no entry of the list may name a method the block
+//!   writes or marks without a `#[cfg]`. Those errors are on the list; see the next
+//!   section.
 //!
 //! A partial impl block works on a
 //! [dispatch struct](#forwarding-from-a-struct-field) as it does on an enum.
+//!
+//! ### Account for every method with `forward(..)`
+//!
+//! A partial impl block forwards every method it does not hold, a method
+//! the trait gains later included. For a wrapper whose block wraps its
+//! methods, with a retry, a check or a lock, the new method is then
+//! forwarded without the wrapping, and nothing says so. `forward(..)` on
+//! the block's attribute lists the methods the block forwards as they are.
+//! With it, the block accounts for every method of the trait, so a new
+//! method is a build error until someone decides:
+//!
+//! ```
+//! #[whichever::dispatchable]
+//! pub trait Store {
+//!     fn get(&self, key: &str) -> Result<u32, String>;
+//!     fn name(&self) -> &str;
+//!     fn audit(&self) -> Result<u32, String> {
+//!         Ok(0)
+//!     }
+//!     fn rotate(&self) -> Result<u32, String> {
+//!         Err(String::from("not rotated"))
+//!     }
+//! }
+//! # pub struct Memory;
+//! # impl Store for Memory {
+//! #     fn get(&self, key: &str) -> Result<u32, String> { Ok(key.len() as u32) }
+//! #     fn name(&self) -> &str { "memory" }
+//! #     fn audit(&self) -> Result<u32, String> { Ok(7) }
+//! # }
+//! # fn retry<T>(attempts: u32, mut call: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+//! #     let mut last = call();
+//! #     for _ in 1..attempts {
+//! #         if last.is_ok() { break; }
+//! #         last = call();
+//! #     }
+//! #     last
+//! # }
+//!
+//! #[whichever::dispatch]
+//! pub struct Retrying {
+//!     #[dispatch(deref)]
+//!     inner: Box<dyn Store>,
+//!     attempts: u32,
+//! }
+//!
+//! #[whichever::dispatch(forward(name, audit))]
+//! impl Store for Retrying {
+//!     fn get(&self, key: &str) -> Result<u32, String> {
+//!         retry(self.attempts, || self.inner.get(key))
+//!     }
+//!
+//!     /// A retry would repeat the side effect.
+//!     #[dispatch(default)]
+//!     fn rotate(&self) -> Result<u32, String>;
+//! }
+//!
+//! fn main() {
+//!     let store = Retrying { inner: Box::new(Memory), attempts: 3 };
+//!     assert_eq!(store.get("key"), Ok(3));
+//!     assert_eq!(store.audit(), Ok(7));
+//!     assert!(store.rotate().is_err());
+//! }
+//! ```
+//!
+//! `get` is retried, `rotate` stays at the trait's default, and `name` and
+//! `audit` are forwarded as they are. Leave the option off for a wrapper
+//! that only passes calls on: there, a new method should be forwarded.
+//!
+//! **The rule.** Every method of the trait, required or provided, is
+//! written in the block, marked in it (`#[dispatch(*)]`,
+//! `#[dispatch(default)]`, a list of variants), or named in `forward(..)`.
+//! `forward()` with an empty list is valid: then every method is written
+//! or marked. With the list, the block forwards what the list names and
+//! what it marks, and nothing else, since under the list nothing should be
+//! forwarded that nobody named.
+//!
+//! **A method the block leaves out** is one error on `forward`, naming
+//! every such method, since an upgrade of the trait's crate can add
+//! several at once: "`audit` is a method of `Store` that this block does
+//! not write, mark or list, and `forward(..)` has the block account for
+//! every method; list it to forward it as it is, write it in the block,
+//! or leave a provided method to the trait's default with
+//! `#[dispatch(default)]`". For several, it begins "`audit` and `rotate`
+//! are methods of `Store`" and says "list each". The impl is still
+//! written, forwarding what the block does not hold, so each error is the
+//! only one.
+//!
+//! **An entry** is an error on its own name when the trait has no such
+//! method ("`Store` has no method `adit`, so `forward(..)` has nothing to
+//! forward by that name; did you mean `audit`?", or, with no close name,
+//! ending "name a method of the trait, or drop the entry"), when it is
+//! listed twice ("`name` is listed twice in `forward(..)`; list it
+//! once"), and when the block writes or marks the method without a
+//! `#[cfg]`, so that the entry has no build to forward it in ("`get` is
+//! written in this block without a `#[cfg]`, so it is the block's in every
+//! build and `forward(..)` has none to forward it in; drop it from the
+//! list", or "is marked in this block without a `#[cfg]`"). A listed method that cannot be forwarded, such
+//! as one that takes `self: Arc<Self>`, gets its usual error on its name
+//! in the list. That helps most when the trait is in another crate:
+//! unlisted, the error lands on the block's header and does not say which
+//! method it means.
+//!
+//! The fine print:
+//!
+//! - **`#[cfg]` on the trait.** An entry for a method the trait has under
+//!   a `#[cfg]` that is off in this build is passed over there, and the
+//!   method is forwarded where it exists. So the list needs no `#[cfg]`,
+//!   and stays right when another crate turns on a feature of the trait's
+//!   crate. Behind a carrier macro written by an older `whichever`, such
+//!   an entry is the error, ending "a method under a `#[cfg]` that does
+//!   not hold in this build is marked in the block under that `#[cfg]`,
+//!   until the trait's crate is built with this `whichever`".
+//! - **`#[cfg]` in the block.** A method is accounted for by its name. One
+//!   the block writes or marks under a `#[cfg]` of its own accounts for it
+//!   in every build. The reason: features are unified across a build, and
+//!   counting per build would make a method missing with no edit to the
+//!   block. Where that `#[cfg]` is off, the method is forwarded only if the
+//!   list names it too, so listing such a method is right and means
+//!   "forward it in the other builds". Otherwise a provided method runs
+//!   the trait's default there, as in a hand-written impl, and a required
+//!   one is an error there, on the item: "`get` has no default body in
+//!   `Store`, and this block holds it under a `#[cfg]` only, so the other
+//!   builds have nothing for it; list it in `forward(..)` to forward it
+//!   there, or write it for them too". A hand-written impl gets rustc's
+//!   E0046 in the same builds. The case that showed it: a wrapper writes a
+//!   method under a feature of its own crate, another crate turns on the
+//!   trait crate's feature alone, and the wrapper's method, compiled out,
+//!   would have been forwarded unwrapped. A block without `forward(..)` is
+//!   as before: there such a method is forwarded.
+//! - **Methods only.** Associated types and consts need no entry. An
+//!   enum's block works the same way as a struct's.
+//! - **Over a restatement**, the trait is the list the restatement gives,
+//!   so the check covers what it lists and cannot see the real trait's
+//!   other methods. A name it does not list is "the restatement of
+//!   `Thing` lists no method `second`, so `forward(..)` has nothing to
+//!   forward by that name; list `second` there to forward it".
+//! - **On a partial impl block's attribute only.** On the enum's or the
+//!   struct's own attribute it is an error: "`forward(..)` lists the
+//!   methods a partial impl block forwards as they are, and goes on the
+//!   block's attribute; the struct's own attribute forwards every method
+//!   of the trait".
+//! - **Other attributes on the block**, such as
+//!   `#[async_trait::async_trait]`, may be above or below it, and the list
+//!   may run over many lines.
 //!
 //! ## Traits from `std` and other crates
 //!
@@ -1565,10 +1713,15 @@
 //! methods, with a retry or a check before the call, writes them in a
 //! partial impl block, and every other method is forwarded as it is. A
 //! method added to the trait later is forwarded too, without the
-//! wrapping, and nothing reports it. `#[deny(clippy::missing_trait_methods)]`
-//! on the block reports nothing: the lint does not look at an impl a macro
-//! writes, and the generated impl holds every method anyway. When every
-//! new method has to be looked at, write the impl by hand under that lint.
+//! wrapping. `#[deny(clippy::missing_trait_methods)]` on the block reports
+//! nothing: the lint does not look at an impl a macro writes, and the
+//! generated impl holds every method anyway. When every new method has to
+//! be looked at, list the methods the block forwards as they are on its
+//! attribute, `#[whichever::dispatch(forward(name, ..))]`: a new method is
+//! then a build error until you list it, write it or mark it. See
+//! [Account for every method with
+//! `forward(..)`](#account-for-every-method-with-forward). Leave the
+//! option off when the struct should pass every new method on as it is.
 //! A method the struct keeps at the trait's default on purpose, with
 //! `#[dispatch(default)]` in the block, is checked against the trait: a
 //! rename or a removal is an error on the mark, not a silent forward.
@@ -1628,6 +1781,7 @@
 //! | [`#[dispatch]`](#where-you-write-a-route) | on one field of a variant | Picks the field to forward to, in a variant with several fields or a named one. |
 //! | [`#[dispatch(Trait)]`](#forwarding-from-a-struct-field) | on a struct's field | Makes the field the target of that trait. |
 //! | [`#[dispatch(remote = path)]`](#enums-from-other-crates) | on an enum or a struct, as an attribute of its own | Restates an enum or a struct another crate defines. |
+//! | [`forward(method, ..)`](#account-for-every-method-with-forward) | on a partial impl block's attribute | The methods the block forwards as they are; the block must then account for every method of the trait. An error on the enum's or the struct's own attribute. |
 //!
 //! Four options go on a variant: `from = false`, `try_from = true`, `deref`
 //! and `via = route`.
@@ -1915,6 +2069,25 @@
 //!   `not(windows)`, is not seen, because a macro cannot evaluate a
 //!   predicate: write the two under predicates that cannot both hold. See
 //!   [Write a method, or mark it](#write-a-method-or-mark-it).
+//! - **`forward(..)` goes on a partial impl block's attribute.** On the
+//!   enum's or the struct's own attribute, which forwards every method, it
+//!   is an error, and the impl is written without it.
+//! - **`forward(..)` accounts for methods only.** Associated types and
+//!   consts need no entry and are not checked.
+//! - **Over a restatement, `forward(..)` sees only the methods the
+//!   restatement lists.** A method the real trait has beyond them is
+//!   neither required nor reported when the real trait gains it.
+//! - **An entry of `forward(..)` for a method the trait leaves out needs a
+//!   carrier macro written by this `whichever` or a later one.** Behind an
+//!   older one it is an error on the entry: mark the method in the block
+//!   under the trait method's `#[cfg]` instead, or build the trait's crate
+//!   with this version. See
+//!   [Account for every method with `forward(..)`](#account-for-every-method-with-forward).
+//! - **Under `forward(..)`, a required method the block holds under a
+//!   `#[cfg]` only is an error where that `#[cfg]` is off**, unless the
+//!   list names it, since with the list the block forwards only what it
+//!   names and marks. List it to forward it there, or write it for the
+//!   other builds too.
 //!
 //! ### Structs and conversions
 //!

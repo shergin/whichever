@@ -1,0 +1,5 @@
+error: `forward` is given twice
+  --> tests/ui/block_forward_given_twice.rs:25:38
+   |
+25 | #[whichever::dispatch(forward(name), forward(get))]
+   |                                      ^^^^^^^

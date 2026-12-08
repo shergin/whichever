@@ -554,6 +554,69 @@ impl Cell {
         !(block && unreachable)
     }
 
+    /// Returns the entries of the cell's `forward(..)` as the attribute
+    /// spells them, or none where it gives no list.
+    pub fn forward_entries(&self) -> Vec<&'static str> {
+        match self.path.descriptor().forward {
+            Some(list) => list.spelled(!self.base_reaches_all()),
+            None => Vec::new(),
+        }
+    }
+
+    /// Returns the methods the trait has in this build, by name and in its
+    /// order: the control method, and the method under test where the
+    /// trait declares it under no `#[cfg]` or one that holds and a
+    /// restatement lists it. Over a restatement the trait is the list it
+    /// gives (a-block-may-account-for-every-method.md).
+    pub fn method_names(&self) -> Vec<&'static str> {
+        let mut names = vec!["base"];
+        if self.method_present() && self.decl.descriptor().lists_method {
+            names.push("m");
+        }
+        names
+    }
+
+    /// Returns whether a partial block holds a method of the name, written
+    /// in full or marked, under a `#[cfg]` or not: "A method is accounted
+    /// for by its name. An item under a `#[cfg]` accounts for it in every
+    /// build" (a-block-may-account-for-every-method.md).
+    pub fn block_holds(&self, name: &str) -> bool {
+        let path = self.path.descriptor();
+        match name {
+            "base" => !self.base_reaches_all(),
+            "m" => path.in_block || path.forward.is_some_and(|list| list.written_off),
+            _ => false,
+        }
+    }
+
+    /// Returns whether a partial block holds a method of the name in an
+    /// item without a `#[cfg]`, which is the block's in every build and
+    /// leaves an entry for it none to forward it in
+    /// (a-block-may-account-for-every-method.md). The block's item for `m`
+    /// is under the trait method's own `#[cfg]` where it has one.
+    pub fn block_holds_always(&self, name: &str) -> bool {
+        let path = self.path.descriptor();
+        match name {
+            "base" => !self.base_reaches_all(),
+            "m" => {
+                let conditional = path.follows_cfg && self.item.descriptor().cfg.is_some();
+                path.in_block && !conditional
+            }
+            _ => false,
+        }
+    }
+
+    /// Returns the methods of the trait a partial block that gives
+    /// `forward(..)` neither writes, marks nor lists, in the trait's order,
+    /// which its one sentence names.
+    pub fn forward_unaccounted(&self) -> Vec<&'static str> {
+        let entries = self.forward_entries();
+        self.method_names()
+            .into_iter()
+            .filter(|name| !entries.contains(name) && !self.block_holds(name))
+            .collect()
+    }
+
     /// Returns the variants the control method's mark names where it is not
     /// forwarded to every variant: every declared variant that holds a
     /// payload, those compiled out in this build included, since a mark

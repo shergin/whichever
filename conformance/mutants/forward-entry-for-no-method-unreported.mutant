@@ -1,0 +1,13 @@
+file: macros/src/partial.rs
+breaks: An entry of a partial block's `forward(..)` that names no method of the trait is one sentence on the entry, asking about a name a typo away, the methods other builds have included, and over a restatement for the method in its list, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=block-forward-typo item=cfg-off
+witness: qual=provided path=block-forward decl=remote-base
+
+find:
+                errors.push(Error::new(
+                    entry.span(),
+                    format!("{head}, so `forward(..)` has nothing to forward by that name; {hint}"),
+                ));
+replace:
+                let _ = (head, hint);

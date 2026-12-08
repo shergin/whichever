@@ -63,6 +63,15 @@ pub(crate) fn expand_subject(
                 continue;
             }
         };
+        // `forward(..)` names the methods a partial impl block does not
+        // hold, and the item's own attribute has no block: it is told, and
+        // taken off, so that the impl is the one the attribute writes.
+        if let Some(list) = attribute.options.forward.take() {
+            errors.push(Error::new(
+                list.key.span(),
+                format!("`forward(..)` lists the methods a partial impl block forwards as they are, and goes on the block's attribute; the {}'s own attribute forwards every method of the trait", captured.words().subject()),
+            ));
+        }
         // Traits listed after the attribute's own are told, and each is
         // read as the attribute of its own it was meant to be.
         let listed = match attribute.take_listed() {

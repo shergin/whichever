@@ -401,6 +401,50 @@ a method written under the same `#[cfg]`, rustc's E0201, a mark naming a
 variant with a body, and predicates that overlap without being spelled
 alike are `tests/ui`'s.
 
+Eleven more values of `path` give `forward(..)`, the methods a partial
+block forwards as they are, with which the block accounts for every
+method of the trait (`docs/decisions/a-block-may-account-for-every-method.md`).
+The block's attribute is written over several lines, so that the
+`forward` keyword, which the sentence naming the methods left out is on,
+and the last entry, which a sentence about an entry is on, have lines of
+their own. The control method is listed first wherever the block does
+not mark it. The impl is written either way, so each cell is judged as
+the same block without the list, its sentences added. Under
+`block-forward` the block is silent about `m` and lists it, and passes as
+`block`; under `block-forward-missing` it lists the control method alone,
+and `m` is the one sentence on `forward`; under `block-forward-empty` it
+gives `forward()`, and the sentence names both methods, in the trait's
+order. Under `block-forward-twice` the second entry for `m` is its
+sentence, and under `block-forward-typo` the entry `mm` asks whether `m`
+was meant, beside the sentence on `forward` where this build has `m`.
+Under `block-forward-written` and `block-forward-star` the block writes or
+marks `m` without a `#[cfg]` and lists it too, which leaves the entry no
+build to forward it in, the entry's sentence beside what `block-written`
+and `block-star` say; under `item=cfg-on` the item follows the trait
+method's `#[cfg]` and the entry is no sentence. Under
+`block-forward-written-unlisted` the block writes `m` and lists the rest,
+`forward()` where it marks the control method, and passes as
+`block-written`. Under `block-forward-written-off` it writes `m` under
+`#[cfg(any())]` and lists the rest: a method is accounted for by its name
+in every build, so the list says nothing, but with the list a block
+forwards only what the list names and what it marks, so in this build a
+provided `m` is the trait's default, judged as a block that leaves it
+there, and a required `m` is one sentence on the written method's name.
+Under `block-forward-written-off-listed` the list names `m` too, and the
+cell passes as `block`, which forwards it. Beside `item=cfg-off` an entry for `m` is passed over,
+and a typo still asks about `m`, which other builds have. Under
+`attribute-forward` the list is on the subject's own attribute, one
+sentence on the keyword, and the cell is judged as `attribute`. A
+receiver the attributes cannot forward is crossed with `block-forward`,
+where its sentence is on the entry for `m` rather than on the trait's
+method, and with `attribute-forward`, where it stays on the method; and
+over the restatement of `decl=remote-base` the entry for `m` is the
+sentence in the list's words. They are crossed with the subject, its
+variants, the trait's home, the method's `#[cfg]` and whether it is
+provided, in the zone `forward-lists`. A list given twice, an entry behind
+a carrier written by an older `whichever`, a list beside another attribute
+and a list of many methods are `tests/ui`'s.
+
 Two more values of `path`, `block-arms` and `inherent-arms`, put `m` under
 `#[dispatch(*)]` with a body that is one `match self` holding the arms the
 enum answers itself, and the `arms` axis says what that body holds: an arm

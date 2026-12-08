@@ -375,6 +375,40 @@ mod tiered {
     }
 }
 
+/// A decorator over `Tiered` that accounts for every method of the trait
+/// with `forward(..)`: it lists `rank` and `level`, which the trait has only
+/// under the trait crate's `more`, without a `#[cfg]` this crate could not
+/// write. Where `more` is off the entries are passed over, and where it is
+/// on the methods are forwarded, with no edit to the block.
+#[dispatch]
+pub struct Boosted {
+    inner: Gate,
+}
+
+#[dispatch(forward(rank, level))]
+impl Tiered for Boosted {
+    fn base(&self) -> u32 {
+        self.inner.base() + 100
+    }
+
+    #[dispatch(default)]
+    fn bonus(&self) -> u32;
+}
+
+#[cfg(test)]
+mod accounted {
+    use smoke_traits::{tiers, MORE};
+
+    use super::*;
+
+    #[test]
+    fn the_listed_methods_are_forwarded_where_the_traits_crate_has_them() {
+        let boosted = Boosted { inner: Gate(1) };
+        assert_eq!(boosted.base(), 101);
+        assert_eq!(tiers(&boosted), MORE.then_some([0, 20, 30]));
+    }
+}
+
 /// A trait of this crate, forwarded over the other crate's `Either`.
 #[dispatchable]
 pub trait Weighed {

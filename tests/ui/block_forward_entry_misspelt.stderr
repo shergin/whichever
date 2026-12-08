@@ -1,0 +1,11 @@
+error: `Store` has no method `adit`, so `forward(..)` has nothing to forward by that name; did you mean `audit`?
+  --> tests/ui/block_forward_entry_misspelt.rs:25:37
+   |
+25 | #[whichever::dispatch(forward(name, adit))]
+   |                                     ^^^^
+
+error: `audit` is a method of `Store` that this block does not write, mark or list, and `forward(..)` has the block account for every method; list it to forward it as it is, write it in the block, or leave a provided method to the trait's default with `#[dispatch(default)]`
+  --> tests/ui/block_forward_entry_misspelt.rs:25:23
+   |
+25 | #[whichever::dispatch(forward(name, adit))]
+   |                       ^^^^^^^

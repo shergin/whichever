@@ -225,6 +225,56 @@ impl Tiered for u32 {
     }
 }
 
+/// A trait that gains a provided method, `audit`, under the feature `audit`
+/// of this crate alone, as a trait gains one in a new release: a block of
+/// `smoke-forward` that does not account for it fails to build with the
+/// feature on.
+#[dispatchable]
+pub trait Ledger {
+    /// Returns the balance.
+    fn balance(&self) -> u32;
+    /// Closes the books; nothing to do by default.
+    fn close(&self) -> u32 {
+        0
+    }
+    /// There under `audit`: audits the books; nothing to do by default.
+    #[cfg(feature = "audit")]
+    fn audit(&self) -> u32 {
+        0
+    }
+}
+
+/// Whether this crate is built with `audit`, and `Ledger` has `audit`.
+pub const AUDIT: bool = cfg!(feature = "audit");
+
+/// Returns what `value` answers for `audit`, in a build that has it.
+pub fn audited<T: Ledger>(value: &T) -> Option<u32> {
+    #[cfg(feature = "audit")]
+    let answer = Some(value.audit());
+    #[cfg(not(feature = "audit"))]
+    let answer = {
+        let _ = value;
+        None
+    };
+    answer
+}
+
+/// The one implementor of `Ledger`.
+pub struct Book(pub u32);
+
+impl Ledger for Book {
+    fn balance(&self) -> u32 {
+        self.0
+    }
+    fn close(&self) -> u32 {
+        1
+    }
+    #[cfg(feature = "audit")]
+    fn audit(&self) -> u32 {
+        2
+    }
+}
+
 /// An enum with no attribute at all, which `smoke-enums` restates and
 /// forwards a trait of its own over.
 pub enum Either<L, R> {

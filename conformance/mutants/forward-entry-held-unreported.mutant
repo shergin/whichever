@@ -1,0 +1,10 @@
+file: macros/src/partial.rs
+breaks: An entry of a partial block's `forward(..)` for a method the block also writes or marks without a `#[cfg]`, which leaves the entry no build, is one sentence on the entry, as `docs/decisions/a-block-may-account-for-every-method.md` and `docs/partial-impl-blocks.md` say (#49).
+expect: killed
+witness: path=block-forward-written
+witness: s0=struct s1=none path=block-forward-star home=crate
+
+find:
+            if let Some(held) = held(&name) {
+replace:
+            if let Some(held) = held(&name).filter(|_| false) {

@@ -5,7 +5,7 @@
 
 use super::argument::ArgumentKind;
 use super::limits::{
-    Anchor, Expected, Limit, Tail, BODY_NEVER_RUNS_UNDER_STAR, LIST_THE_METHOD,
+    Anchor, Expected, Limit, Tail, BODY_NEVER_RUNS_UNDER_STAR, DID_YOU_MEAN, LIST_THE_METHOD,
     STAR_OVER_UNFORWARDABLE_BY_NAMED_LIST,
 };
 use super::path::{Form as PathForm, Site as PathSite};
@@ -50,6 +50,8 @@ pub fn fragments(cell: &Cell, expected: &Expected) -> Vec<Fragment> {
         | Anchor::OtherAttribute
         | Anchor::BlockHeader
         | Anchor::BlockInvocation
+        | Anchor::BlockForward
+        | Anchor::BlockEntry
         | Anchor::Arm
         | Anchor::Associated
         | Anchor::Anywhere => None,
@@ -92,8 +94,22 @@ pub fn fragments(cell: &Cell, expected: &Expected) -> Vec<Fragment> {
     let typo = expected.limit == Limit::MarkForNoMethod && marked == super::path::TYPO;
     let listed = expected.limit == Limit::MarkForUnlistedMethod
         && cell.path.descriptor().form != PathForm::Default;
+    // An entry for no method asks the same, a typo of `m` whether or not
+    // this build has `m`, since the methods of other builds are searched
+    // too, and over a restatement it asks for the method in the list.
+    let entry_name = forward_entry(cell);
+    let entry_typo =
+        expected.limit == Limit::ForwardEntryForNoMethod && entry_name == super::path::TYPO;
+    let entry_listed =
+        expected.limit == Limit::ForwardEntryForNoMethod && cell.decl.descriptor().restated;
     let mut fragments = Vec::new();
-    if typo {
+    if entry_typo {
+        fragments.push(Fragment::one(format!("{DID_YOU_MEAN} `m`?")));
+    } else if entry_listed {
+        fragments.push(Fragment::one(format!(
+            "list `{entry_name}` {LIST_THE_METHOD}"
+        )));
+    } else if typo {
         fragments.push(Fragment::one(String::from("did you mean `m`?")));
     } else if listed {
         fragments.push(Fragment::one(format!("list `{marked}` {LIST_THE_METHOD}")));
@@ -135,6 +151,16 @@ fn unclaimed_name(cell: &Cell) -> &'static str {
         Some(unclaimed) => unclaimed.name,
         None => "m",
     }
+}
+
+/// Returns the last entry of the cell's `forward(..)`, the one a sentence
+/// about an entry is on, or `m` where the list names none.
+fn forward_entry(cell: &Cell) -> &'static str {
+    cell.path
+        .descriptor()
+        .forward
+        .and_then(|list| list.entries.last().copied())
+        .unwrap_or("m")
 }
 
 /// Returns how a sentence names the variant of a slot, in backticks: by
@@ -266,7 +292,13 @@ fn takes(cell: &Cell, limit: Limit) -> String {
         | Limit::MarkForUnlistedMethod
         | Limit::MarkForNoMethod
         | Limit::MarkBesideWritten
-        | Limit::MarkBesideWrittenUnderCfg => String::new(),
+        | Limit::MarkBesideWrittenUnderCfg
+        | Limit::ForwardUnaccounted
+        | Limit::ForwardEntryForNoMethod
+        | Limit::ForwardEntryTwice
+        | Limit::ForwardEntryHeld
+        | Limit::ForwardOnSubject
+        | Limit::ForwardConditionalWithoutDefault => String::new(),
     }
 }
 
@@ -564,6 +596,60 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
         Limit::MarkBesideWritten | Limit::MarkBesideWrittenUnderCfg => {
             push(Some(String::from("`m` is written in full in this block")))
         }
+        // The methods the block leaves out, in the trait's order, one or
+        // several, as the snapshots `block_forward_leaving_a_method_out`
+        // and `block_forward_on_an_enum_leaving_two_methods_out` name them.
+        Limit::ForwardUnaccounted => push(Some(match cell.forward_unaccounted().as_slice() {
+            [one] => format!("`{one}` is a method of `Probe` that this block"),
+            several => {
+                let names: Vec<String> = several.iter().map(|name| format!("`{name}`")).collect();
+                let (last, rest) = names.split_last().expect("a method is left out");
+                format!(
+                    "{} and {last} are methods of `Probe` that this block",
+                    rest.join(", ")
+                )
+            }
+        })),
+        // The trait, or its restatement, and the entry, as the snapshots
+        // `block_forward_entry_for_no_method` and
+        // `block_forward_entry_a_restatement_does_not_list` name them.
+        Limit::ForwardEntryForNoMethod => push(Some(match cell.decl.descriptor().restated {
+            true => format!(
+                "the restatement of `Probe` lists no method `{}`",
+                forward_entry(cell)
+            ),
+            false => format!("`Probe` has no method `{}`", forward_entry(cell)),
+        })),
+        Limit::ForwardEntryTwice => push(Some(format!(
+            "`{}` is listed twice",
+            forward_entry(cell)
+        ))),
+        // How the block holds the method, as the snapshots
+        // `block_forward_entry_written_as_well` and
+        // `block_forward_entry_marked_as_well` say it.
+        Limit::ForwardEntryHeld => push(Some(format!(
+            "`{}` is {} in this block without a `#[cfg]`",
+            forward_entry(cell),
+            match cell.path_descriptor().form {
+                PathForm::Written => "written",
+                PathForm::Forwarded
+                | PathForm::First
+                | PathForm::Default
+                | PathForm::Arms => "marked",
+            }
+        ))),
+        // The method and the trait whose default it lacks.
+        Limit::ForwardConditionalWithoutDefault => {
+            push(Some(format!("{method} has no default body in `Probe`")))
+        }
+        // A sentence about a struct speaks of the struct, as the snapshot
+        // `struct_forward_on_its_own_attribute` does.
+        Limit::ForwardOnSubject => push(Some(String::from(
+            match cell.s0.descriptor().is_struct() {
+                true => "the struct's own attribute",
+                false => "the enum's own attribute",
+            },
+        ))),
         // The way around a variant's mark, and a struct's field's, as the
         // snapshots `mark_under_cfg_attr_on_a_variant` and
         // `mark_under_cfg_attr_on_a_struct_field` spell them.

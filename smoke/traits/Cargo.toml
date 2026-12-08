@@ -7,9 +7,12 @@ publish = false
 [dependencies]
 whichever = { path = "../.." }
 
-# Features of this crate alone: `smoke-enums` has neither, and dispatches a
-# trait whose items are under them.
+# Features of this crate alone: `smoke-enums` has none of them, and
+# dispatches a trait whose items are under them. `audit` adds a provided
+# method to `Ledger`, which `smoke/forward/check.py` turns on to see a block
+# that does not account for it fail.
 [features]
 default = ["extra"]
 extra = []
 more = []
+audit = []

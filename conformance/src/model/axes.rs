@@ -412,6 +412,50 @@ axis! {
         /// m(..);` without a `#[cfg]`: the documented form, one method per
         /// build, which forwards as `block-default` does.
         BlockWrittenOffDefault = "block-written-off-default",
+        /// A partial block silent about `m` whose attribute lists what it
+        /// forwards, `forward(base, m)`: the block accounts for every
+        /// method, and forwards as `block` does
+        /// (a-block-may-account-for-every-method.md).
+        BlockForward = "block-forward",
+        /// The same list without `m`, `forward(base)`: `m` is not
+        /// accounted for, one sentence on `forward` naming it, and the impl
+        /// forwards it as `block` does.
+        BlockForwardMissing = "block-forward-missing",
+        /// The same block with `forward()`, which names neither method, so
+        /// the one sentence names both.
+        BlockForwardEmpty = "block-forward-empty",
+        /// `forward(base, m, m)`: the second entry for `m` is its sentence.
+        BlockForwardTwice = "block-forward-twice",
+        /// `forward(base, mm)`: an entry a typo away from `m`, which its
+        /// sentence asks about, beside `m` left unaccounted for.
+        BlockForwardTypo = "block-forward-typo",
+        /// The block writes `m` itself and lists it too, `forward(base,
+        /// m)`: the entry is its sentence, and the cell forwards as
+        /// `block-written` does.
+        BlockForwardWritten = "block-forward-written",
+        /// The block marks `m` with `#[dispatch(*)]` and lists it too: the
+        /// entry is its sentence, and the cell forwards as `block-star`
+        /// does.
+        BlockForwardStar = "block-forward-star",
+        /// The block writes `m` itself and lists the rest, `forward(base)`,
+        /// or `forward()` where it marks the control method: every method
+        /// is accounted for, and the cell forwards as `block-written` does.
+        BlockForwardWrittenUnlisted = "block-forward-written-unlisted",
+        /// The block writes `m` under `#[cfg(any())]`, a `cfg` that does not
+        /// hold, and lists the rest: a method is accounted for by its name
+        /// in every build, so nothing is said of the list, but the list
+        /// does not name `m`, so in this build a provided `m` is the
+        /// trait's default, and a required one has no body, one sentence
+        /// on the written method.
+        BlockForwardWrittenOff = "block-forward-written-off",
+        /// The same written method, with `m` listed too: in this build `m`
+        /// is forwarded as `block` forwards it, and the entry is no
+        /// sentence, since the item it stands beside has a `#[cfg]`.
+        BlockForwardWrittenOffListed = "block-forward-written-off-listed",
+        /// `forward(base, m)` on the subject's own attribute beside the
+        /// trait: one sentence on the keyword, the option taken off, and
+        /// the impl written as `attribute` writes it.
+        AttributeForward = "attribute-forward",
     }
 }
 
