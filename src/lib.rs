@@ -837,10 +837,15 @@
 //!
 //! The fine print:
 //!
-//! - **`clone` goes with `deref`, in the same `#[dispatch(..)]`**, since
-//!   the pointer it clones is the one `deref` reaches the target through.
-//!   Alone, it is an error. It goes where `deref` goes: on a variant, on a
-//!   variant's marked field, or on a struct's field.
+//! - **`clone` goes with `deref`**, since the pointer it clones is the one
+//!   `deref` reaches the target through. Alone, it is an error that says
+//!   to write `#[dispatch(deref, clone)]`, and the variant or field is
+//!   otherwise read as if `deref` were there, so the error stands alone.
+//!   It goes where `deref` goes: on a variant, on a variant's marked
+//!   field, or on a struct's field. A variant and its marked field are
+//!   read together, as they are for a route, so one may say `deref` and
+//!   the other `clone`, either way round. A struct's field has one
+//!   attribute, so both go in it.
 //! - **The pointer's kind is read from the name its type ends in**, `Rc`
 //!   or `Arc`, as a `Box` is, since a macro sees the type as it is spelled
 //!   and cannot resolve a name. The receiver's kind and the holder's have

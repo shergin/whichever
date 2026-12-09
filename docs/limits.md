@@ -138,7 +138,10 @@ On this page:
   clone is made when it is polled, and the wrapper is dropped after the
   forwarded call completes, as in a hand-written `async fn`.
 - **`clone` goes with `deref`.** Alone, it is an error, since the
-  pointer it clones is the one `deref` reaches the target through.
+  pointer it clones is the one `deref` reaches the target through. The
+  error says to write `#[dispatch(deref, clone)]`, and the variant or
+  field is otherwise read as if `deref` were there, so the error stands
+  alone.
 - **Any other receiver with a type is not forwarded**, such as
   `self: Pin<Box<Self>>`, `self: &Arc<Self>` or a receiver type of your
   own. `self: Pin<Box<Self>>` would need the payload boxed again, which

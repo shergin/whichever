@@ -349,16 +349,24 @@ method returned, before any of the forwarded work ran. A native
 
 ### The fine print
 
-- **`clone` goes with `deref`, in the same `#[dispatch(..)]`.** The
-  pointer it clones is the one `deref` reaches the target through.
-  Alone, it is an error:
+- **`clone` goes with `deref`.** The pointer it clones is the one
+  `deref` reaches the target through. Alone, it is an error:
 
   ```text
   error: `clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`
   ```
 
+  Apart from the error, the variant or field is read as if `deref` were
+  there, as the error says to write it. So the target is the one you
+  meant, and this error is the only one you see. Beside another route,
+  such as `via = .inner`, `clone` gets the same error, and the variant
+  or field is read as if `clone` were not there.
+
 - **It goes where `deref` goes:** on a variant, on a variant's marked
-  field, or on a struct's field.
+  field, or on a struct's field. A variant and its marked field are read
+  together, as they are for a route, so one may say `deref` and the
+  other `clone`, either way round. A struct's field has one attribute,
+  so both go in it.
 - **The pointer's kind is read from the name its type ends in**, `Rc`
   or `Arc`, as a `Box` is for `self: Box<Self>`. A macro sees the type
   as it is spelled and cannot resolve a name, so this is all it has to

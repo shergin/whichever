@@ -365,8 +365,10 @@ pub enum AnyShape<'a> {
   `self: Arc<Self>`: the payload is handed a clone of the variant's own
   pointer, `#[dispatch(deref, clone)] Shared(Arc<Circle>)`. The clone
   costs one reference count a call, which the signature does not ask
-  for, so it is never done unasked. See
-  [Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
+  for, so it is never done unasked. Without `deref`, `clone` is an error
+  that says to write `#[dispatch(deref, clone)]`, and the variant is
+  otherwise read as if `deref` were there, so that error stands alone.
+  See [Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
 - **`via = route`** calls the trait on a field of the payload, or on what
   a method of it returns.
 - **`via_mut = route`** is the route that the methods borrowing the
