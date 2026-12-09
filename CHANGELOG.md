@@ -5,6 +5,23 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-09
+
+A wrapper can now be held to every method of its trait, and a method
+that takes `self: Arc<Self>` or `self: Rc<Self>` is forwarded. List the
+methods a partial impl block forwards as they are in `forward(..)`, and a
+method the trait gains later stops the build until you decide what the
+block does with it. `#[dispatch(deref, clone)]` on an `Rc` or an `Arc`
+hands such a method a clone of the pointer, as you would by hand. An
+error about a method now names it, also where the trait is in another
+crate, and a mark in a block that applies to nothing is an error. The
+minor rises because four things that compiled no longer do, each listed
+below with its way around: a mark for a method the trait does not have,
+which was ignored and let the method be forwarded; a mark beside a
+method of the same name written in full; `#[dispatch(*)]` over a
+restatement for a method it does not list; and a field's trait a typo
+away from one the struct's attribute names.
+
 - A variant or a field that holds an `Rc` or an `Arc` can now say
   `clone` beside `deref`, `#[dispatch(deref, clone)] inner: Arc<Service>`,
   and a method that takes `self: Arc<Self>`, or `self: Rc<Self>` over an
