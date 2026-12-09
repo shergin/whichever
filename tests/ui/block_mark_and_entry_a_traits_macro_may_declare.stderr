@@ -1,0 +1,21 @@
+error: `Shape` invokes `more!` among its items, and a macro invocation inside the trait is not read, so what it declares cannot be forwarded; write the items out in the trait
+  --> tests/ui/block_mark_and_entry_a_traits_macro_may_declare.rs:15:5
+   |
+15 |     more!();
+   |     ^^^^^^^^
+...
+44 | impl Shape for Retrying {}
+   |      ----- in this macro invocation
+   |
+   = note: this error originates in the macro `Shape` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `Shape` invokes `more!` among its items, and a macro invocation inside the trait is not read, so what it declares cannot be forwarded; write the items out in the trait
+  --> tests/ui/block_mark_and_entry_a_traits_macro_may_declare.rs:15:5
+   |
+15 |     more!();
+   |     ^^^^^^^^
+...
+33 | impl Shape for Any {
+   |      ----- in this macro invocation
+   |
+   = note: this error originates in the macro `Shape` (in Nightly builds, run with -Z macro-backtrace for more info)

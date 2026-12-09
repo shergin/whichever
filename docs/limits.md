@@ -841,7 +841,10 @@ The [carrier macro](glossary.md#carrier-macro) is the hidden macro
   The carrier macro holds the trait's items as they are written, and the
   items a macro would write are not among them, so they cannot be
   forwarded. The error names the trait and the macro, "`Shape` invokes
-  `more!` among its items". Write the items out in the trait.
+  `more!` among its items". Write the items out in the trait. A mark or
+  a `forward(..)` entry in a partial impl block that names no method the
+  trait writes out is then passed over, since the macro may declare that
+  method, so this error is the only one.
 - **One `macro_rules!` may emit a `#[dispatchable]` trait in several
   modules only when at least one token of the trait comes from the
   invocation**, such as its name or a method's name. A trait written out

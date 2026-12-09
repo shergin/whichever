@@ -5,7 +5,7 @@
 //! themselves. `implement!` reads either into [`Signatures`], which answers
 //! for a method what the generators ask of it, so that the difference
 //! between the two prefixes stops here.
-use syn::{Attribute, Expr, Ident, ItemTrait, Path, Result, TraitItemFn};
+use syn::{Attribute, Expr, Ident, ItemTrait, Path, Result, TraitItem, TraitItemFn};
 
 use crate::options::method_mismatch;
 use crate::subject::is_deprecated;
@@ -38,6 +38,17 @@ impl Signatures {
         self.absent
             .as_ref()
             .is_some_and(|absent| absent.iter().any(|method| method == name))
+    }
+
+    /// Returns whether the trait invokes a macro among its items. What the
+    /// macro declares is not read, which is a sentence of its own, so a
+    /// name that is no method here may be one the macro declares, and
+    /// nothing more is said of it.
+    pub(crate) fn invokes_a_macro(&self) -> bool {
+        self.item
+            .items
+            .iter()
+            .any(|item| matches!(item, TraitItem::Macro(_)))
     }
 
     /// Returns the names of the methods the carrier says it leaves out,

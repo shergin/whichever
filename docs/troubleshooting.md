@@ -992,6 +992,12 @@ over. The exception is a carrier macro written by an older `whichever`:
 it does not name them, so such a mark cannot be told from a misspelt one
 there, and you get the error with the second ending.
 
+A trait that invokes a macro among its items is not a cause either. The
+macro may declare the method, and what it declares is not read, so the
+mark is passed over. The trait gets its own error, "`Store` invokes
+`more!` among its items, and a macro invocation inside the trait is not
+read", and that is the one to fix: write the items out in the trait.
+
 **The fix.**
 
 - **A rename or a typo:** write the method's name as the trait has it.
@@ -1103,6 +1109,10 @@ Each points at one entry of `forward(..)` on a
   this build gets this error too, ending "a method under a `#[cfg]` that
   does not hold in this build is marked in the block under that
   `#[cfg]`, until the trait's crate is built with this `whichever`".
+  A trait that invokes a macro among its items never gets this error:
+  the macro may declare the method, so the entry is passed over, and the
+  trait's own error, "`Store` invokes `more!` among its items", is the
+  one you see.
 - **"is listed twice":** the name is in the list more than once.
 - **"is written in this block without a `#[cfg]`"**, or "is marked in
   this block without a `#[cfg]`": the block holds the method in every
@@ -1342,6 +1352,10 @@ forward them. The error names the trait and the macro, because when the
 trait is in another crate it lands on your attribute instead. Before
 this version, it read "macro invocations inside the trait are not
 supported".
+
+A mark or a `forward(..)` entry in a partial impl block that names a
+method the trait does not write out gets no error of its own here,
+since the macro may declare that method. So this error is the only one.
 
 **The fix.** Write the items out in the trait. See [the limits][limits].
 

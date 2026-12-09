@@ -2136,6 +2136,28 @@ and no mutant new, the change being the wording's.
 No limit moved: what was one sentence is one sentence, and nothing that
 compiled stops compiling.
 
+### Stage 41: a name a trait's macro may declare
+
+Status: landed on 2026-12-08, unreleased, on the branch
+`arc-self-receivers`. The probe behind stage 40 showed it: over a trait
+that invokes a macro among its items, a block's mark or `forward(..)`
+entry for a method the macro declares drew "`Shape` has no method `more`"
+beside the trait's own sentence, and that second sentence is false where
+the macro declares the method. `Signatures::invokes_a_macro` says whether
+the trait does, and `PartialBlock::unclaimed_marks` and
+`PartialBlock::unaccounted` pass over a name that is no method of such a
+trait, as they pass over a method the carrier names as left out (stage
+37). The trait's sentence fails the build either way, so no mark is
+dropped in silence, which is what the record "A mark for no method is a
+sentence" guards, and a misspelt name is told once the items are written
+out. Unit tests in `partial.rs` pin both. One compile-fail case is new,
+`block_mark_and_entry_a_traits_macro_may_declare`, a mark and a list's
+entry over one trait, each block with the trait's sentence alone.
+The conformance matrix has no trait that invokes a macro among its
+items, so the fix has no mutant: a witness would take a new value of the
+trait's declaration, the macro's sentence as a limit with an anchor in
+the trait, and a zone with the marks and entries for no method.
+
 ## 5. Invariants every stage keeps
 
 - The generated impl is the one a careful hand writes: a `match`, one fully

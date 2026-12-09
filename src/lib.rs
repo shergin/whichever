@@ -1326,7 +1326,11 @@
 //! keeps `purge` at the default with `#[dispatch(default)] fn purge(..);`
 //! gets an error when the trait renames `purge`, and does not start
 //! passing the call on. With no close name, the error ends "name a method
-//! of the trait, or drop the mark".
+//! of the trait, or drop the mark". A trait that invokes a macro among its
+//! items gets an error of its own, since what the macro declares is not
+//! read; the macro may declare the method a mark names, so the mark is
+//! passed over, and the trait's error is the only one. An entry of
+//! `forward(..)` is passed over the same way.
 //!
 //! **A method is written in full or marked, not both, in any one build.**
 //! A mark of any kind beside a method of its name written without a

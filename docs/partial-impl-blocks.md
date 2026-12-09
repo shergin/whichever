@@ -163,6 +163,11 @@ The fine print:
 - **Behind a carrier macro written by an older `whichever`**, a mark for
   a method that is compiled out is the error, with its own ending. See
   [Behind an older carrier macro](#behind-an-older-carrier-macro).
+- **A trait that invokes a macro among its items** is an error of its
+  own, "`Store` invokes `more!` among its items", since what the macro
+  declares is not read. The macro may declare the method a mark names,
+  so the mark is passed over, and the trait's error is the only one. See
+  [The carrier macro](limits.md#the-carrier-macro).
 - **Over a restatement**, the trait is the list the restatement gives,
   and the error speaks of that list. See
   [Marks in a block over a restatement](restatements.md#marks-in-a-block-over-a-restatement).
@@ -855,7 +860,9 @@ Each of these is an error on the entry's own name in the list:
   "Did you mean" follows the same rule as for a mark (see
   [A mark names a method the trait has](#a-mark-names-a-method-the-trait-has)).
   With no close name, the error ends "name a method of the trait, or
-  drop the entry".
+  drop the entry". As with a mark, a trait that invokes a macro among
+  its items gets its own error instead, since the macro may declare the
+  method the entry names.
 - **A name listed twice**, which says nothing the first entry did not:
 
   ```text

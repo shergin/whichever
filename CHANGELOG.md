@@ -110,6 +110,15 @@ changes are expected and listed without apology.
   `docs/troubleshooting.md`, `docs/partial-impl-blocks.md`,
   `docs/tutorial.md` and the crate docs say so. Four snapshots are new
   and 27 changed.
+- A mark in a partial impl block, or an entry of `forward(..)`, that
+  names no method the trait writes out is now passed over when the trait
+  invokes a macro among its items. The macro may declare that method,
+  and what it declares is not read, so the "`Shape` has no method
+  `more`" error that used to come beside the trait's own could be false;
+  the trait's error, "`Shape` invokes `more!` among its items", is now
+  the only one. `docs/limits.md`, `docs/partial-impl-blocks.md`,
+  `docs/troubleshooting.md` and the crate docs say so. One snapshot is
+  new, and none changed.
 - A partial impl block's attribute now takes `forward(name, ..)`, the
   methods the block forwards as they are (#49). Without it, a method the
   block does not hold is forwarded, a method the trait gains later
