@@ -87,7 +87,9 @@ pub enum Console {
 
 The arm's pattern skips the other fields with `_` or `..`. The marked
 field can take a route of its own, `deref`, `via = route` or
-`via_mut = route`, and no other option. A route for a mutable borrow is
+`via_mut = route`, and `clone` beside `deref` (see
+[Hand the pointer on: `clone`](#hand-the-pointer-on-clone)), and no
+other option. A route for a mutable borrow is
 given by the variant or by its marked field, not by both: two would
 leave you guessing which one wins, so you get an error.
 
@@ -254,6 +256,163 @@ Who follows which route:
   the arm of a method that returns it. A disagreeing associated const
   shows up nowhere, since the enum takes its consts from another
   variant: the first one whose target does have a nameable type.
+
+## Hand the pointer on: `clone`
+
+Some trait methods take `self: Arc<Self>`, so that they can keep the
+value alive, say in a task they start. To forward such a method, a
+wrapper has to give its payload an `Arc` of its own. A wrapper that
+holds an `Arc` has one, and giving it away means cloning it. Write
+`clone` beside `deref` to say that it may:
+
+```rust
+use std::sync::Arc;
+
+#[whichever::dispatchable]
+pub trait Worker {
+    fn name(&self) -> String;
+    fn spawn(self: Arc<Self>);
+}
+
+#[whichever::dispatch(Worker)]
+pub struct Wrapper {
+    #[dispatch(deref, clone)]
+    inner: Arc<Service>,
+}
+```
+
+`name` is forwarded as with `deref` alone. `spawn` matches the wrapper
+through its `Arc` and hands the payload a clone of the field's own
+pointer:
+
+```rust
+fn spawn(self: Arc<Self>) {
+    match &*self {
+        Wrapper { inner } => {
+            <<Arc<Service> as Deref>::Target as Worker>::spawn(Clone::clone(inner))
+        }
+    }
+}
+```
+
+That is what you would write by hand: `Arc::clone(&self.inner).spawn()`.
+The same goes for `self: Rc<Self>` over an `Rc`, and for a variant as
+for a struct's field.
+
+### Why you have to ask for it
+
+The clone costs one reference count a call, and the signature does not
+ask for it: nothing in `self: Arc<Self>` says that the wrapper's pointer
+is copied. A hand that writes `Arc::clone` sees the cost in its own
+code, and the attribute's code is one you do not read. So it clones
+only where the variant or the field that holds the pointer says so, and
+the cost is written beside the pointer it is paid on.
+
+Nothing else about the variant or the field changes. Every other method
+is forwarded exactly as with `deref` alone.
+
+### What the forwarded method sees
+
+Until the call returns, the pointer the payload's method gets has one
+more owner than it would without the wrapper: the clone it was handed,
+and the wrapper's own pointer. Your value's own `Arc<Wrapper>` is let go
+after the call, not before it. If it were let go first, a wrapper that
+was the last owner would be dropped, and its `Drop` run, before the call
+it forwards. So `Arc::try_unwrap(self)` or `Arc::get_mut` in the
+forwarded method does not succeed through the wrapper.
+
+For an `async` method, the call lasts until its future completes, and
+the same holds until then. A method that returns a boxed future, which
+is what `#[async_trait]` makes of an `async fn`, is forwarded inside a
+future of its own:
+
+```rust
+fn start(self: Arc<Self>) -> Pin<Box<dyn Future<Output = u32> + Send>> {
+    Box::pin(async move {
+        match &*self {
+            Wrapper { inner } => {
+                <<Arc<Service> as Deref>::Target as Worker>::start(Clone::clone(inner)).await
+            }
+        }
+    })
+}
+```
+
+Your value's own pointer moves into that future. The clone is made when
+the future is polled, the forwarded method sees one more owner, as
+above, and the wrapper and everything else it holds are dropped after
+the forwarded call completes, not before the first poll. That is what a
+hand-written `async fn` under `#[async_trait]` does. Handing the
+payload's future back as it is would drop the wrapper as soon as the
+method returned, before any of the forwarded work ran. A native
+`async fn` in a trait already keeps `self` alive this way.
+
+### The fine print
+
+- **`clone` goes with `deref`.** The pointer it clones is the one
+  `deref` reaches the target through. Alone, it is an error:
+
+  ```text
+  error: `clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`
+  ```
+
+  Apart from the error, the variant or field is read as if `deref` were
+  there, as the error says to write it. So the target is the one you
+  meant, and this error is the only one you see. Beside another route,
+  such as `via = .inner`, `clone` gets the same error, and the variant
+  or field is read as if `clone` were not there.
+
+- **It goes where `deref` goes:** on a variant, on a variant's marked
+  field, or on a struct's field. A variant and its marked field are read
+  together, as they are for a route, so one may say `deref` and the
+  other `clone`, either way round. A struct's field has one attribute,
+  so both go in it.
+- **The pointer's kind is read from the name its type ends in**, `Rc`
+  or `Arc`, as a `Box` is for `self: Box<Self>`. A macro sees the type
+  as it is spelled and cannot resolve a name, so this is all it has to
+  go on. The receiver's kind and the field's have to match: a method
+  that takes `self: Arc<Self>` is not forwarded through an `Rc`.
+- **`clone` on anything not spelled `Rc<..>` or `Arc<..>` is an error
+  on `clone`**, since it could never apply there:
+
+  ```text
+  error: `clone` hands a method that takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it is written on, which is read by the name its type ends in, and `Box<Base>` ends in neither; drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`
+  ```
+
+  So a type alias of `Arc`, such as `type Shared<T> = Arc<T>;`, is not
+  taken for one and gets this error: spell the field `Arc<..>`. A full
+  path, `std::sync::Arc<..>`, is fine. And another crate's type that
+  happens to be named `Arc` passes the check, and is then rustc's type
+  error.
+- **It works wherever the method is forwarded:** for a trait dispatched
+  from the enum's or the struct's own attribute, in a
+  [partial impl block](partial-impl-blocks.md), where the method may
+  also be listed in `forward(..)`, and for an
+  [inherent method](inherent-methods.md) marked `#[dispatch(*)]`.
+- **On an enum, every variant the method reaches needs it.** Each
+  variant that cannot hand a clone over gets an error of its own,
+  naming it.
+
+### What stays impossible
+
+- **A plain payload.** There is no pointer to clone, and making a new
+  one would allocate on every call. Hold the payload in an `Arc` or an
+  `Rc` marked `#[dispatch(deref, clone)]`, or implement the method by
+  hand.
+- **A `Box` or another pointer.** There is no `Arc` or `Rc` to hand a
+  clone of over, and `clone` on it is the error above.
+- **The pointer held without `deref`.** The error says to add
+  `#[dispatch(deref, clone)]`.
+- **A route that goes on past the pointer**, such as
+  `#[dispatch(via = *.inner)] Through(Arc<Holder>)`. The method would be
+  called on `inner`, and the pointer to hand over is the one around
+  `Holder`, which is no `Self` of `inner`'s. Reach the target with
+  `deref` alone, `#[dispatch(deref, clone)]`, or implement the method by
+  hand.
+
+Each of these is a one-sentence error on the payload; see
+[Limits](limits.md#receivers) and
+[Troubleshooting](troubleshooting.md#takes-self-arcself-on-a-payload).
 
 ## Holding an open set
 

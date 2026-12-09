@@ -22,7 +22,7 @@ error: `presets` has no receiver, so there is no variant to forward to; give it 
    |
    = note: this error originates in the macro `Lend` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error: this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; leave the method to the trait's default with `#[dispatch(default)] fn buffered(..);` in a `#[whichever::dispatch] unsafe impl Lend for Kind` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand
+error: `buffered` returns `Buffered<Self>`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; leave it to the trait's default with `#[dispatch(default)] fn buffered(..);` in a `#[whichever::dispatch] unsafe impl Lend for Kind` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand
   --> tests/ui/block_header_of_an_unsafe_trait.rs:17:26
    |
 17 |     fn buffered(self) -> Buffered<Self>

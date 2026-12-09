@@ -1023,10 +1023,17 @@ impl Context {
         let Some((FutureKind::Boxed, inner)) = self.node.future() else {
             return output;
         };
-        let converted = inner
-            .conversion()
-            .is_some_and(|conversion| !conversion.is_keep());
-        match converted {
+        // Open question: under `self: Rc<Self>` and `self: Arc<Self>` the
+        // `match` sits in a future of its own whatever the output
+        // (a-shared-pointer-is-cloned-where-its-holder-says-so.md), so its
+        // arms answer the output, a mismatch and a body for the rest among
+        // them, as where the output is converted; the documents do not say
+        // what such an arm is spelled as.
+        let in_a_block = self.cell.recv.shared_pointer().is_some()
+            || inner
+                .conversion()
+                .is_some_and(|conversion| !conversion.is_keep());
+        match in_a_block {
             true => output,
             false => format!("Box::pin(async move {{ {output} }})"),
         }
@@ -1262,11 +1269,17 @@ pub fn write_struct(
     }
     match target.form {
         Form::Struct => {
+            // The one field takes the options of its target kind, `deref`
+            // and `clone`, on its own mark.
+            let mark = match (attributes, target.option) {
+                (true, Some(option)) => format!("#[dispatch({option})] "),
+                (true, None) | (false, _) => String::new(),
+            };
             writer.open(format!("pub struct E{generics}("));
             if anchored {
                 writer.anchor(Anchor::Variant(slot.index).name());
             }
-            writer.line(format!("pub {stored},"));
+            writer.line(format!("{mark}pub {stored},"));
             writer.close(");");
         }
         Form::StructMarked => {

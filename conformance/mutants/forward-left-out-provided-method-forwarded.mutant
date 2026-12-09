@@ -1,0 +1,10 @@
+file: macros/src/items.rs
+breaks: Under `forward(..)` a provided method the block neither writes, marks nor lists stays at the trait's default beside the sentence that names it, so that nothing is forwarded that nobody named and whatever would stop its forward is not told as well, as `docs/partial-impl-blocks.md` says.
+expect: killed
+witness: recv=pin-box qual=provided path=block-forward-missing
+witness: s0=struct s1=none recv=pin-box qual=provided path=block-forward-missing
+
+find:
+                None if unlisted && function.has_default() => {}
+replace:
+                None if unlisted && function.has_default() && false => {}

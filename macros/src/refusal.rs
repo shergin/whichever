@@ -10,7 +10,7 @@ use std::fmt;
 
 use syn::{Error, Ident, Signature};
 
-use crate::shape::Pointer;
+use crate::shape::{Pointer, SharedPointer};
 use crate::spelling;
 use crate::subject::{Holder, Target};
 use crate::words::Words;
@@ -78,6 +78,20 @@ impl WayOut {
         } else {
             "give it a body instead"
         })
+    }
+
+    /// The way out a sentence about a signature no arm can be written for
+    /// offers: a trait's method is written in a partial impl block, named
+    /// by its header, since the sentence may be read on another crate's
+    /// attribute, far from any block. A method with a body has the body's
+    /// way, and an inherent method, which has no block, the method's.
+    pub(crate) fn in_a_block(self, block: Option<&str>) -> String {
+        match block {
+            Some(header) if !self.has_body => {
+                format!("write the method in a `#[whichever::dispatch] {header}` block")
+            }
+            _ => String::from(self.of_method()),
+        }
     }
 
     /// What the method's path offers one that cannot be forwarded.
@@ -168,6 +182,10 @@ pub(crate) enum Refusal<'a> {
     /// The method takes `self: Box<Self>`, and the target is not a
     /// dereferenced `Box` to hand over.
     NoBoxToHandOver,
+    /// The method takes `self: Rc<Self>` or `self: Arc<Self>`, and the
+    /// target is not that pointer, dereferenced and marked `clone`, to hand
+    /// a clone of over.
+    NoPointerToClone(SharedPointer),
     /// The method returns `Self`, and the subject cannot be built around
     /// the payload's result: other fields would be missing, or a path has
     /// to build it and none does.
@@ -207,16 +225,16 @@ impl Refusal<'_> {
                 format!("`{method}` takes {taken}, and the route `{}` of `{ident}` ends in a method call, which may not lend mutably; give the route a mutable borrow takes, `via_mut = ..`, or {}", route.spelled(), way_out.of_variant(ident))
             }
             Refusal::SharedPointerBorrowedMutably(does) => {
-                format!("`{method}` {does}, and `{ident}` dereferences a `{spelled}`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or {}", way_out.of_variant(ident))
+                format!("`{method}` {does}, and `{ident}` dereferences {} `{spelled}`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             Refusal::MovedOutOfPointer(taken) => {
-                format!("`{method}` takes {taken}, and `{ident}` dereferences a `{spelled}`, which a value cannot be moved out of; hold a `Box`, or {}", way_out.of_variant(ident))
+                format!("`{method}` takes {taken}, and `{ident}` dereferences {} `{spelled}`, which a value cannot be moved out of; hold a `Box`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             // A `deref` variant over another pointer has no box to hand
             // over, and boxing the pointer would not make one of what it
             // points at.
             Refusal::NoBoxToHandOver if route.starts_with_deref() => {
-                format!("`{method}` takes `self: Box<Self>`, and `{ident}` dereferences a `{spelled}`, which is no `Box` to hand over; hold a `Box`, or {}", way_out.of_variant(ident))
+                format!("`{method}` takes `self: Box<Self>`, and `{ident}` dereferences {} `{spelled}`, which is no `Box` to hand over; hold a `Box`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             Refusal::NoBoxToHandOver => {
                 // A payload that already is a `Box` only lacks `deref`.
@@ -233,6 +251,41 @@ impl Refusal<'_> {
                     format!("hold `Box<{spelled}>` in a `#[dispatch(deref)]` {noun}")
                 };
                 format!("`{method}` takes `self: Box<Self>`, and `{ident}` holds a plain `{spelled}`; {advice}, or {}", way_out.of_variant(ident))
+            }
+            // The pointer is there and dereferenced, and nothing says it
+            // may be cloned, which is a reference count a call.
+            Refusal::NoPointerToClone(pointer)
+                if route.is_deref() && SharedPointer::of(payload) == Some(*pointer) =>
+            {
+                let name = pointer.name();
+                let article = spelling::article(&spelled);
+                format!("`{method}` takes `self: {name}<Self>`, and `{ident}` dereferences {article} `{spelled}`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on {}, or {}", target.the_holder(), way_out.of_variant(ident))
+            }
+            // The pointer is there, and the route goes on past it to a
+            // field or a method: what is handed over is the pointer whole.
+            Refusal::NoPointerToClone(pointer)
+                if route.starts_with_deref() && SharedPointer::of(payload) == Some(*pointer) =>
+            {
+                let name = pointer.name();
+                format!("`{method}` takes `self: {name}<Self>`, and the route `{}` of `{ident}` goes on past its `{spelled}`, the pointer that would be handed over; reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or {}", route.spelled(), way_out.of_variant(ident))
+            }
+            Refusal::NoPointerToClone(pointer) if route.starts_with_deref() => {
+                let name = pointer.name();
+                let article = spelling::article(&spelled);
+                format!("`{method}` takes `self: {name}<Self>`, and `{ident}` dereferences {article} `{spelled}`, which is no `{name}` to hand a clone of over; hold `{name}<..>` in a `#[dispatch(deref, clone)]` {}, or {}", target.noun(), way_out.of_variant(ident))
+            }
+            Refusal::NoPointerToClone(pointer) => {
+                let name = pointer.name();
+                // A payload that already is the pointer only lacks its mark.
+                let advice = if SharedPointer::of(payload) == Some(*pointer) {
+                    format!("add `#[dispatch(deref, clone)]` to {}", target.the_holder())
+                } else {
+                    format!(
+                        "hold `{name}<{spelled}>` in a `#[dispatch(deref, clone)]` {}",
+                        target.noun()
+                    )
+                };
+                format!("`{method}` takes `self: {name}<Self>`, and `{ident}` holds a plain `{spelled}`; {advice}, or {}", way_out.of_variant(ident))
             }
             // A struct or a variant whose one field is named is built
             // around a value by its braces and by no path, and a `Self`
@@ -342,6 +395,179 @@ mod tests {
                 "write the arm of `Circle` in the method's body"
             );
         }
+    }
+
+    #[test]
+    fn a_signature_no_arm_is_written_for_is_written_in_a_block_or_by_the_methods_way() {
+        let block = Some("impl Shape for Any");
+        assert_eq!(
+            way_out(true, false).in_a_block(block),
+            "write the method in a `#[whichever::dispatch] impl Shape for Any` block",
+            "a trait's method is written where the impl is, not by hand in full"
+        );
+        assert_eq!(
+            way_out(true, false).in_a_block(None),
+            "implement the method by hand",
+            "without a block to name, the method's own way is offered"
+        );
+        assert_eq!(way_out(false, false).in_a_block(None), "give it a body");
+        for on_trait in [true, false] {
+            assert_eq!(
+                way_out(on_trait, true).in_a_block(block.filter(|_| on_trait)),
+                "drop its `#[dispatch(..)]`, and the body handles every variant"
+            );
+            let own_arms = WayOut {
+                own_arms: true,
+                ..way_out(on_trait, true)
+            };
+            assert_eq!(
+                own_arms.in_a_block(block.filter(|_| on_trait)),
+                "drop its `#[dispatch(*)]` and write every variant's arm in the body"
+            );
+            let on_a_struct = WayOut {
+                words: Words::Struct,
+                ..way_out(on_trait, true)
+            };
+            assert_eq!(
+                on_a_struct.in_a_block(block.filter(|_| on_trait)),
+                "drop its `#[dispatch(..)]`, and the body handles the call itself"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pointer_is_named_with_its_article() {
+        let shapes = || -> crate::subject::Subject {
+            parse_quote! {
+                enum Any {
+                    #[dispatch(deref)]
+                    Counted(Rc<Circle>),
+                    #[dispatch(deref)]
+                    Atomic(Arc<Circle>),
+                    #[dispatch(deref)]
+                    Borrowed(&'static Circle),
+                }
+            }
+        };
+        assert_eq!(
+            sentence(
+                shapes(),
+                "Counted",
+                Refusal::SharedPointerBorrowedMutably(MutableBorrow::Takes(Taken::MutSelf))
+            ),
+            "`spawn` takes `&mut self`, and `Counted` dereferences an `Rc<Circle>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or implement the method by hand",
+            "`Rc` is read letter by letter"
+        );
+        assert_eq!(
+            sentence(
+                shapes(),
+                "Atomic",
+                Refusal::MovedOutOfPointer(Taken::SelfByValue)
+            ),
+            "`spawn` takes `self` by value, and `Atomic` dereferences an `Arc<Circle>`, which a value cannot be moved out of; hold a `Box`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Atomic", Refusal::NoBoxToHandOver),
+            "`spawn` takes `self: Box<Self>`, and `Atomic` dereferences an `Arc<Circle>`, which is no `Box` to hand over; hold a `Box`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Borrowed", Refusal::NoBoxToHandOver),
+            "`spawn` takes `self: Box<Self>`, and `Borrowed` dereferences a `&'static Circle`, which is no `Box` to hand over; hold a `Box`, or implement the method by hand"
+        );
+    }
+
+    /// The sentence `refusal` gives on `variant` of `subject` for `method`.
+    fn sentence(subject: crate::subject::Subject, variant: &str, refusal: Refusal) -> String {
+        let entries = subject.read().unwrap();
+        let target = entries
+            .targets()
+            .into_iter()
+            .find(|target| target.ident() == variant)
+            .expect("a target of that name");
+        let method: Ident = parse_quote!(spawn);
+        refusal
+            .error(&method, &target, subject.ident(), way_out(true, false))
+            .to_string()
+    }
+
+    #[test]
+    fn a_shared_receiver_is_told_what_its_holder_lacks() {
+        let shapes = || -> crate::subject::Subject {
+            parse_quote! {
+                enum Any {
+                    #[dispatch(deref)]
+                    Unmarked(Arc<Circle>),
+                    #[dispatch(deref, clone)]
+                    Cloned(Arc<Circle>),
+                    #[dispatch(deref)]
+                    Boxed(Box<Circle>),
+                    Held(Arc<Circle>),
+                    Plain(Circle),
+                    #[dispatch(via = .inner*)]
+                    Routed(Holder),
+                }
+            }
+        };
+        let arc = || Refusal::NoPointerToClone(SharedPointer::Arc);
+        assert_eq!(
+            sentence(shapes(), "Unmarked", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Unmarked` dereferences an `Arc<Circle>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on `Unmarked`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Cloned", Refusal::NoPointerToClone(SharedPointer::Rc)),
+            "`spawn` takes `self: Rc<Self>`, and `Cloned` dereferences an `Arc<Circle>`, which is no `Rc` to hand a clone of over; hold `Rc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand",
+            "the kinds have to match"
+        );
+        assert_eq!(
+            sentence(shapes(), "Boxed", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Boxed` dereferences a `Box<Circle>`, which is no `Arc` to hand a clone of over; hold `Arc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Held", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Held` holds a plain `Arc<Circle>`; add `#[dispatch(deref, clone)]` to `Held`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Plain", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Plain` holds a plain `Circle`; hold `Arc<Circle>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Routed", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Routed` holds a plain `Holder`; hold `Arc<Holder>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand",
+            "a route that ends in a deref goes through no pointer the payload is"
+        );
+        let through: crate::subject::Subject = parse_quote! {
+            enum Any {
+                #[dispatch(via = *.inner)]
+                Through(Arc<Holder>),
+                #[dispatch(via = *.get())]
+                Got(Rc<Holder>),
+            }
+        };
+        assert_eq!(
+            sentence(through.clone(), "Through", arc()),
+            "`spawn` takes `self: Arc<Self>`, and the route `*.inner` of `Through` goes on past its `Arc<Holder>`, the pointer that would be handed over; reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or implement the method by hand",
+            "the pointer is there, and the route goes past it"
+        );
+        assert_eq!(
+            sentence(through.clone(), "Got", Refusal::NoPointerToClone(SharedPointer::Rc)),
+            "`spawn` takes `self: Rc<Self>`, and the route `*.get()` of `Got` goes on past its `Rc<Holder>`, the pointer that would be handed over; reach the target with `deref` alone, `#[dispatch(deref, clone)]`, or implement the method by hand",
+            "a route ending in a method call goes past it as well"
+        );
+        assert_eq!(
+            sentence(through, "Got", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Got` dereferences an `Rc<Holder>`, which is no `Arc` to hand a clone of over; hold `Arc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand",
+            "a pointer of another kind is no pointer to hand over, wherever the route goes"
+        );
+        let field: crate::subject::Subject = parse_quote! {
+            struct Wrapper {
+                #[dispatch(deref)]
+                inner: Arc<Circle>,
+            }
+        };
+        assert_eq!(
+            sentence(field, "inner", arc()),
+            "`spawn` takes `self: Arc<Self>`, and `Wrapper` dereferences an `Arc<Circle>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on the field, or implement the method by hand"
+        );
     }
 
     #[test]

@@ -1,0 +1,5 @@
+error: `clone` goes with `deref`: a method that takes `self: Rc<Self>` or `self: Arc<Self>` is handed a clone of the pointer `deref` reaches the target through; write `#[dispatch(deref, clone)]`
+  --> tests/ui/clone_without_deref_on_an_arc_field_called.rs:26:16
+   |
+26 |     #[dispatch(clone)]
+   |                ^^^^^

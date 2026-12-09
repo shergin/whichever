@@ -1,0 +1,5 @@
+error: `clone` is given twice
+  --> tests/ui/clone_given_twice.rs:19:30
+   |
+19 |     #[dispatch(deref, clone, clone)]
+   |                              ^^^^^

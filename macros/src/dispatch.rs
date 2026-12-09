@@ -53,6 +53,10 @@ pub(crate) fn expand_subject(
             return quote! { #emitted #carrier #errors };
         }
     };
+    // A `clone` that can never apply is told here, once, and read as if it
+    // were not there, so that the subject and its blocks are as they would
+    // be without it.
+    errors.extend(entries.misplaced_clones());
     let mut attributes = vec![];
     for tokens in arguments {
         let parsed = DispatchAttribute::read(tokens, captured.words());

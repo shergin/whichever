@@ -1,4 +1,4 @@
-error: `grow` takes `&mut self`, and `Counted` dereferences a `Rc<Square>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or write the arm of `Counted` in the method's body
+error: `grow` takes `&mut self`, and `Counted` dereferences an `Rc<Square>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or write the arm of `Counted` in the method's body
   --> tests/ui/own_arms_over_a_variant_the_method_refuses.rs:24:13
    |
 24 |     Counted(Rc<Square>),

@@ -1,0 +1,23 @@
+error: `spawn` takes `self: Arc<Self>`, and `Unmarked` dereferences an `Arc<First>`, which is handed over only as a clone, one more reference count a call; say so with `#[dispatch(deref, clone)]` on `Unmarked`, or implement the method by hand
+  --> tests/ui/arc_self_on_each_holder.rs:53:14
+   |
+53 |     Unmarked(Arc<First>),
+   |              ^^^^^^^^^^
+
+error: `spawn` takes `self: Arc<Self>`, and `Boxed` dereferences a `Box<Second>`, which is no `Arc` to hand a clone of over; hold `Arc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+  --> tests/ui/arc_self_on_each_holder.rs:55:11
+   |
+55 |     Boxed(Box<Second>),
+   |           ^^^^^^^^^^^
+
+error: `spawn` takes `self: Arc<Self>`, and `Held` holds a plain `Arc<Third>`; add `#[dispatch(deref, clone)]` to `Held`, or implement the method by hand
+  --> tests/ui/arc_self_on_each_holder.rs:56:10
+   |
+56 |     Held(Arc<Third>),
+   |          ^^^^^^^^^^
+
+error: `spawn` takes `self: Arc<Self>`, and `Plain` holds a plain `Fourth`; hold `Arc<Fourth>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+  --> tests/ui/arc_self_on_each_holder.rs:57:11
+   |
+57 |     Plain(Fourth),
+   |           ^^^^^^

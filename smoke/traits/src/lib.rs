@@ -275,6 +275,46 @@ impl Ledger for Book {
     }
 }
 
+/// There under `pinned`: a trait whose provided method takes `self:
+/// Pin<Box<Self>>`, a receiver no arm is written for. A block of
+/// `smoke-forward` that forwards it fails to build with one sentence that
+/// names the method and the receiver, though both are this crate's tokens.
+#[cfg(feature = "pinned")]
+#[dispatchable]
+pub trait Account {
+    /// Returns the balance.
+    fn balance(&self) -> u32;
+    /// Settles the account for good; nothing to do by default.
+    fn settle(self: std::pin::Pin<Box<Self>>) -> u32 {
+        0
+    }
+}
+
+#[cfg(feature = "pinned")]
+impl Account for Book {
+    fn balance(&self) -> u32 {
+        self.0
+    }
+}
+
+/// There under `merged`: a trait whose required method takes an argument
+/// that mentions `Self` where no arm can match it. A block of
+/// `smoke-forward` over it fails to build with one sentence that names the
+/// method, the argument and the block, though the method is this crate's.
+#[cfg(feature = "merged")]
+#[dispatchable]
+pub trait Merge {
+    /// Returns the balance, with the other's when there is one.
+    fn merge(&self, other: Option<&Self>) -> u32;
+}
+
+#[cfg(feature = "merged")]
+impl Merge for Book {
+    fn merge(&self, other: Option<&Self>) -> u32 {
+        self.0 + other.map_or(0, |other| other.0)
+    }
+}
+
 /// An enum with no attribute at all, which `smoke-enums` restates and
 /// forwards a trait of its own over.
 pub enum Either<L, R> {

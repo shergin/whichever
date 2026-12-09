@@ -158,6 +158,11 @@ impl PartialBlock {
             if signatures.compiles_out(name) {
                 continue;
             }
+            // A macro the trait invokes may declare the method, and the
+            // trait has its own sentence for the macro.
+            if signatures.invokes_a_macro() {
+                continue;
+            }
             let near = closest(name, methods.iter().chain(&left_out).map(String::as_str));
             for mark in marks {
                 let hint = match (near, restated, mark) {
@@ -281,6 +286,11 @@ impl PartialBlock {
             entries.push(name.clone());
             if !methods.contains(&name) {
                 if signatures.compiles_out(&name) {
+                    continue;
+                }
+                // A macro the trait invokes may declare the method, as
+                // for a mark.
+                if signatures.invokes_a_macro() {
                     continue;
                 }
                 let head = if restated {
@@ -798,6 +808,56 @@ mod tests {
 
     fn far_behind_an_older_carrier(name: &str) -> String {
         format!("`Store` has no method `{name}`, so this mark applies to nothing; a method under a `#[cfg]` that does not hold in this build takes its mark under the same `#[cfg]`, until the trait's crate is built with this `whichever`")
+    }
+
+    /// The carried `Store` of a trait that invokes a macro among its
+    /// items, which may declare any method.
+    fn store_with_a_macro() -> Signatures {
+        Signatures {
+            item: parse_quote! {
+                trait Store {
+                    fn get(&self) -> u32;
+                    fn purge_all(&self) -> u32 { 0 }
+                    methods!();
+                }
+            },
+            ..store(None)
+        }
+    }
+
+    #[test]
+    fn a_mark_a_traits_macro_may_declare_is_passed_over() {
+        assert!(!store(None).invokes_a_macro());
+        assert!(store_with_a_macro().invokes_a_macro());
+        let block = || -> ItemImpl {
+            parse_quote! {
+                impl Store for Any {
+                    #[dispatch(*)]
+                    fn get(&self) -> u32;
+                    #[dispatch(default)]
+                    fn wipe(&self) -> u32;
+                    #[dispatch(*)]
+                    fn gte(&self) -> u32;
+                }
+            }
+        };
+        let sentences = unclaimed(block(), &store_with_a_macro());
+        assert!(
+            sentences.is_empty(),
+            "the trait's macro is a sentence of its own: {sentences:?}"
+        );
+        assert_eq!(
+            unclaimed(block(), &store(None)),
+            vec![
+                (vec![], far("wipe")),
+                (
+                    vec![],
+                    "`Store` has no method `gte`, so this mark applies to nothing; did you mean `get`?"
+                        .to_owned()
+                ),
+            ],
+            "without the macro the same marks apply to nothing"
+        );
     }
 
     #[test]
@@ -1438,6 +1498,30 @@ mod tests {
                 held_as_well("get", "marked"),
                 held_as_well("audit", "marked")
             ]
+        );
+    }
+
+    #[test]
+    fn an_entry_a_traits_macro_may_declare_is_passed_over() {
+        let signatures = Signatures {
+            item: parse_quote! {
+                trait Store {
+                    fn get(&self) -> u32;
+                    fn audit(&self) -> u32 { 0 }
+                    methods!();
+                }
+            },
+            ..ledger(Some(&[]))
+        };
+        let block: ItemImpl = parse_quote!(impl Store for Any {});
+        assert!(
+            accounted(block.clone(), "get, audit, compact, gte", &signatures).is_empty(),
+            "an entry for a name the macro may declare draws no sentence"
+        );
+        assert_eq!(
+            accounted(block, "get, compact", &signatures),
+            vec![not_accounted("`audit`", true)],
+            "a method the trait writes out is still accounted for"
         );
     }
 

@@ -1,5 +1,10 @@
-error: this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`
-  --> tests/ui/block_forward_entry_that_cannot_be_forwarded.rs:28:38
+error: `spawn` takes `self: Rc<Self>`, and `Logged` holds a plain `Job`; hold `Rc<Job>` in a `#[dispatch(deref, clone)]` field, or implement the method by hand
+  --> tests/ui/block_forward_entry_that_cannot_be_forwarded.rs:25:12
    |
+25 |     inner: Job,
+   |            ^^^
+...
 28 | #[whichever::dispatch(forward(label, spawn))]
-   |                                      ^^^^^
+   | --------------------------------------------- in this attribute macro expansion
+   |
+   = note: this error originates in the macro `Logged` which comes from the expansion of the attribute macro `whichever::dispatch` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn a_limit_cell_holds_no_hand_and_a_malformed_one_no_subject() {
-        let limit = render(&Cell::parse("recv=rc").expect("an id"));
+        let limit = render(&Cell::parse("recv=pin-box").expect("an id"));
         assert!(!limit.source.contains("mod hand"));
         assert!(limit.source.contains("pub fn probe"));
         let malformed = render(&Cell::parse("ret=mut").expect("an id"));

@@ -11,8 +11,20 @@ smoke-traits = { path = "../traits" }
 # `unaccounted` adds a block that lists what it forwards and was written
 # before `Ledger` gained `audit`; `check.py` builds it with and without
 # `smoke-traits/audit`.
+#
+# `settled` and `settled-listed` each add a block over `Account`, which
+# `smoke-traits/pinned` defines: one plain, one that lists `settle` in
+# `forward(..)`. Neither builds, with one sentence naming `settle` and its
+# receiver, which `check.py` asserts.
+#
+# `merged` adds a block over `Merge`, which `smoke-traits/merged` defines,
+# whose required `merge` takes an argument no arm can match. It does not
+# build, with one sentence naming `merge`, its argument and the block.
 [features]
 unaccounted = []
+settled = ["smoke-traits/pinned"]
+settled-listed = ["smoke-traits/pinned"]
+merged = ["smoke-traits/merged"]
 
 # A `cfg` of `smoke-traits` must never reach this crate.
 [lints.rust]

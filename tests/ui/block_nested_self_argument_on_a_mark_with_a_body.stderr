@@ -1,0 +1,5 @@
+error: `merge` takes `other: Option<&Self>`, which mentions `Self` where no arm can match it: only `Self`, `&Self` and `&mut Self` arguments are forwarded; drop its `#[dispatch(..)]`, and the body handles every variant
+  --> tests/ui/block_nested_self_argument_on_a_mark_with_a_body.rs:37:28
+   |
+37 |     fn merge(&self, other: Option<&Self>) -> u32 {
+   |                            ^^^^^^^^^^^^^

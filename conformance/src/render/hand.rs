@@ -138,9 +138,11 @@ impl Place {
         if let Some(call) = self.method_result() {
             return match handover {
                 Handover::Pin | Handover::PinMutably => format!("Pin::new({})", call.text()),
-                Handover::Borrow | Handover::BorrowMutably | Handover::Move | Handover::MoveBox => {
-                    call.text()
-                }
+                Handover::Borrow
+                | Handover::BorrowMutably
+                | Handover::Move
+                | Handover::MoveBox
+                | Handover::ClonePointer => call.text(),
             };
         }
         match handover {
@@ -155,6 +157,14 @@ impl Place {
             },
             Handover::Pin => format!("Pin::new({})", self.borrowed(false)),
             Handover::PinMutably => format!("Pin::new({})", self.borrowed(true)),
+            // The pointer the place is the target of, borrowed and cloned,
+            // as the decision record spells it.
+            Handover::ClonePointer => match self {
+                Place::Deref(pointer) => format!("Clone::clone({})", pointer.borrowed(false)),
+                Place::Binding(_, _) | Place::Field(_, _) | Place::Call(_, _) => {
+                    unreachable!("the verdict hands a clone over only from a `deref` variant")
+                }
+            },
         }
     }
 }
@@ -792,9 +802,17 @@ fn write_method(writer: &mut Writer, context: &Context, method: &Method) {
             (Wrapping::Plain, false, output.conversion())
         }
         Some((FutureKind::Opaque, output)) => (Wrapping::AsyncBlock, true, output.conversion()),
+        // "The value's own pointer lives until the forwarded call is over
+        // [..]. For a method that returns a boxed future, [..] the `match`
+        // therefore sits in a future of its own that the pointer moves
+        // into, as the hand's `async fn` does"
+        // (a-shared-pointer-is-cloned-where-its-holder-says-so.md): under
+        // `self: Rc<Self>` and `self: Arc<Self>` a future kept as it is is
+        // awaited inside one too.
         Some((FutureKind::Boxed, output)) => {
             let conversion = output.conversion();
-            match conversion.as_ref().is_some_and(Conversion::is_keep) {
+            let kept = conversion.as_ref().is_some_and(Conversion::is_keep);
+            match kept && method.receiver.shared_pointer().is_none() {
                 true => (Wrapping::Plain, false, conversion),
                 false => (Wrapping::BoxedBlock, true, conversion),
             }
@@ -1058,7 +1076,10 @@ fn inherent_value(
             // the trait's forwarding hands it over; any other is the target
             // the call autorefs.
             let receiver = match handover {
-                Handover::Pin | Handover::PinMutably | Handover::MoveBox => own.handed(handover),
+                Handover::Pin
+                | Handover::PinMutably
+                | Handover::MoveBox
+                | Handover::ClonePointer => own.handed(handover),
                 Handover::Borrow | Handover::BorrowMutably | Handover::Move => {
                     match own.method_result() {
                         Some(call) => call.text(),

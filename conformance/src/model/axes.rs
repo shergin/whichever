@@ -126,6 +126,28 @@ axis! {
         /// home's sentence asks whether `Probe` was meant, and the impl is
         /// written for the field (a-typo-in-a-fields-trait-is-a-sentence.md).
         StructTraitTypo = "struct-trait-typo",
+        /// `#[dispatch(deref, clone)] A(Rc<P0>)`: a method that takes
+        /// `self: Rc<Self>` is handed a clone of the variant's own pointer
+        /// (a-shared-pointer-is-cloned-where-its-holder-says-so.md).
+        DerefRcClone = "deref-rc-clone",
+        /// `#[dispatch(deref, clone)] A(Arc<P0>)`, the same for `self:
+        /// Arc<Self>`.
+        DerefArcClone = "deref-arc-clone",
+        /// `A(#[dispatch(clone)] Rc<P0>, u64)`, `clone` without `deref`:
+        /// "`clone` without `deref` is a sentence: the pointer it speaks of
+        /// is the one `deref` goes through" (the same record), read as if
+        /// `deref` were there.
+        MarkedClone = "marked-clone",
+        /// `pub struct E(#[dispatch(deref)] pub Arc<P0>)`: a struct whose
+        /// one field is a dereferenced `Arc`, not marked `clone`.
+        StructDerefArc = "struct-deref-arc",
+        /// `pub struct E(#[dispatch(deref, clone)] pub Arc<P0>)`: the same
+        /// field marked `clone`.
+        StructDerefArcClone = "struct-deref-arc-clone",
+        /// `A(#[dispatch(deref, clone)] Box<P0>, u64)`: `clone` on a
+        /// pointer whose type ends in neither `Rc` nor `Arc`, a sentence on
+        /// `clone`, the field read as if `clone` were not there.
+        MarkedBoxClone = "marked-box-clone",
     }
 }
 
@@ -176,6 +198,10 @@ axis! {
         DerefObject = "deref-dyn",
         /// `#[dispatch(via = .lend(), via_mut = .lend_mut())] B(W1)`.
         ViaGetters = "via-getters",
+        /// `#[dispatch(deref, clone)] B(Rc<P1>)`.
+        DerefRcClone = "deref-rc-clone",
+        /// `#[dispatch(deref, clone)] B(Arc<P1>)`.
+        DerefArcClone = "deref-arc-clone",
     }
 }
 
@@ -194,11 +220,13 @@ axis! {
         PinShared = "pin-ref",
         /// `self: Pin<&mut Self>`.
         PinExclusive = "pin-mut",
-        /// `self: Rc<Self>`, which would need a refcount.
+        /// `self: Rc<Self>`, forwarded to a target that holds an `Rc`
+        /// behind `deref` and is marked `clone`, and one sentence on any
+        /// other.
         Rc = "rc",
-        /// `self: Arc<Self>`, which would need a refcount.
+        /// `self: Arc<Self>`, the same over an `Arc`.
         Arc = "arc",
-        /// `self: Pin<Box<Self>>`, which would need an allocation.
+        /// `self: Pin<Box<Self>>`, which is not forwarded.
         PinBoxed = "pin-box",
     }
 }

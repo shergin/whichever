@@ -92,7 +92,10 @@ about fifteen minutes.
   like a plain `T`, including a `Box<dyn Trait>` for an open set, or with
   a field of the payload as the target.
 - **[`async fn`, `impl Future`, `self: Pin<&mut Self>` and
-  `self: Box<Self>`](docs/what-is-generated.md).**
+  `self: Box<Self>`](docs/what-is-generated.md)**, and
+  **[`self: Arc<Self>`](docs/routes.md#hand-the-pointer-on-clone)**
+  through an `Arc` you mark `clone`: a reference count a call, so it is
+  never done unasked.
 - **[Inherent methods](docs/inherent-methods.md).** Forwarded to some
   variants, with a fallback for the rest.
 - **[A struct forwarding to one field](docs/structs.md).** For the public

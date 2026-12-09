@@ -1,0 +1,5 @@
+error: `spawn` takes `self: Rc<Self>`, and `Shared` dereferences an `Arc<Base>`, which is no `Rc` to hand a clone of over; hold `Rc<..>` in a `#[dispatch(deref, clone)]` variant, or implement the method by hand
+  --> tests/ui/rc_self_over_an_arc_holder.rs:23:12
+   |
+23 |     Shared(Arc<Base>),
+   |            ^^^^^^^^^

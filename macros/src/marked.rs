@@ -193,7 +193,7 @@ pub(crate) fn standing_alone(function: &mut ImplItemFn, mark: &Attribute) {
         function
             .sig
             .receiver()
-            .and_then(|receiver| match classify_receiver(receiver).ok()? {
+            .and_then(|receiver| match classify_receiver(receiver)? {
                 ReceiverKind::Value(_) => None,
                 kind => Some(receiver_scrutinee(kind, &receiver.self_token, site)),
             });
@@ -504,6 +504,30 @@ mod tests {
             }),
             quote!(::core::pin::Pin::get_ref(self)).to_string()
         );
+        for item in [
+            parse_quote! {
+                #[dispatch(*)]
+                fn spawn(self: Rc<Self>) -> usize {
+                    match self {
+                        Self::Empty => 0,
+                    }
+                }
+            },
+            parse_quote! {
+                #[dispatch(*)]
+                fn spawn(self: Arc<Self>) -> usize {
+                    match self {
+                        Self::Empty => 0,
+                    }
+                }
+            },
+        ] {
+            assert_eq!(
+                scrutinee(item),
+                quote!(&*self).to_string(),
+                "the enum is borrowed through its shared pointer"
+            );
+        }
     }
 
     /// The closing arm of the kept `match` of `item`, spelled.

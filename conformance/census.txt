@@ -3,20 +3,20 @@
 # exactly; `census --bless` and `run --bless` rewrite it.
 
 suite shapes
-  pass 680
-  limit 2013
-  rejected 11
+  pass 718
+  limit 2293
+  rejected 13
   malformed 17
-  never 373 non-canonical
-  never 11 unmodelled: a limit beside a rejection the limit does not replace
-  never 135 unmodelled: a return for the subject's lifetime outside an inherent place over `&'a P0`
+  never 425 non-canonical
+  never 53 unmodelled: a limit beside a rejection the limit does not replace
+  never 153 unmodelled: a return for the subject's lifetime outside an inherent place over `&'a P0`
 
 suite pairs
-  pass 936
-  limit 1762
-  rejected 102
+  pass 1082
+  limit 2282
+  rejected 104
   malformed 0
-  never 35 unmodelled: a limit beside a rejection the limit does not replace
+  never 51 unmodelled: a limit beside a rejection the limit does not replace
 
 suite arguments
   pass 1557
@@ -29,11 +29,12 @@ suite arguments
 
 suite boxed
   pass 714
-  limit 1272
+  limit 1252
   rejected 0
   malformed 0
   never 455 non-canonical
   never 97 unmodelled: a default body that would need a payload to make its answer
+  never 20 unmodelled: a limit beside a rejection the limit does not replace
   never 54 unmodelled: a mismatch expression for a return type that needs a payload to make
   never 162 unmodelled: a mismatch on the trait answering `Self`, which the trait names no variant of
   never 90 unmodelled: a reference return that borrows from the `Self` argument
@@ -48,6 +49,44 @@ suite boxed-futures
   never 144 non-canonical
   never 120 unmodelled: a limit beside a rejection the limit does not replace
   never 36 unmodelled: a mismatch option on a struct, which has no second variant
+
+suite shared-receivers
+  pass 167
+  limit 976
+  rejected 11
+  malformed 0
+  never 280 non-canonical
+  never 70 unmodelled: a default body that would need a payload to make its answer
+  never 66 unmodelled: a limit beside a rejection the limit does not replace
+  never 70 unmodelled: a return for the subject's lifetime outside an inherent place over `&'a P0`
+  never 40 unmodelled: an `async fn` that returns a future
+
+suite shared-receiver-arguments
+  pass 33
+  limit 179
+  rejected 7
+  malformed 0
+  never 144 non-canonical
+  never 29 unmodelled: a limit beside a rejection the limit does not replace
+  never 16 unmodelled: a mismatch on the trait answering `Self`, which the trait names no variant of
+  never 24 unmodelled: a mismatch option on a struct, which has no second variant
+
+suite shared-receiver-paths
+  pass 56
+  limit 140
+  rejected 0
+  malformed 0
+  never 696 non-canonical
+  never 32 unmodelled: an inherent method under `self: Rc<Self>`, `self: Arc<Self>` or `self: Pin<Box<Self>>`
+  never 12 unmodelled: arms of the method's own over an enum of one variant
+
+suite shared-receiver-cfg
+  pass 127
+  limit 153
+  rejected 0
+  malformed 0
+  never 8 unmodelled: arms of the method's own over an enum empty in this build
+  never 12 unmodelled: arms of the method's own over an enum of one variant
 
 suite qualifiers
   pass 1333
@@ -95,15 +134,15 @@ suite path-arguments
   never 120 unmodelled: arms of the method's own over an enum of one variant
 
 suite inherent
-  pass 1088
-  limit 2736
-  rejected 66
+  pass 1142
+  limit 3118
+  rejected 104
   malformed 0
-  never 4488 non-canonical
-  never 43 unmodelled: a limit beside a rejection the limit does not replace
-  never 168 unmodelled: a struct's inherent or block method naming its field, not modelled yet
-  never 159 unmodelled: an `async fn` that returns a future
-  never 792 unmodelled: an inherent body for a return type that needs a payload to make
+  never 5544 non-canonical
+  never 61 unmodelled: a limit beside a rejection the limit does not replace
+  never 252 unmodelled: a struct's inherent or block method naming its field, not modelled yet
+  never 183 unmodelled: an `async fn` that returns a future
+  never 864 unmodelled: an inherent body for a return type that needs a payload to make
   never 144 unmodelled: an inherent method through a field of what a method lends under a receiver other than `&self`
   never 576 unmodelled: an inherent method through a route ending in a method call under a receiver other than `&self`
   never 72 unmodelled: an inherent method through a route whose method yields its target
@@ -175,20 +214,21 @@ suite inherent-items
   never 18 unmodelled: arms of the method's own over an enum of one variant
 
 suite inherent-shared
-  pass 526
-  limit 42
+  pass 590
+  limit 58
   rejected 8
   malformed 0
-  never 120 non-canonical
+  never 136 non-canonical
   never 24 unmodelled: an inherent method through a route ending in a method call under a receiver other than `&self`
 
 suite structs
   pass 1856
-  limit 2832
+  limit 2788
   rejected 0
   malformed 0
   never 728 non-canonical
   never 236 unmodelled: a default body that would need a payload to make its answer
+  never 44 unmodelled: a limit beside a rejection the limit does not replace
   never 252 unmodelled: a return for the subject's lifetime outside an inherent place over `&'a P0`
   never 144 unmodelled: an `async fn` that returns a future
 
@@ -224,10 +264,16 @@ suite named-variants
 
 suite field-options
   pass 0
-  limit 64
+  limit 116
   rejected 0
   malformed 0
-  never 20 non-canonical
+  never 22 non-canonical
+
+suite misplaced-clones
+  pass 0
+  limit 72
+  rejected 0
+  malformed 0
 
 suite block-invocations
   pass 20
@@ -251,11 +297,11 @@ suite marks-beside-written
   never 40 non-canonical
 
 suite forward-lists
-  pass 260
-  limit 368
+  pass 276
+  limit 400
   rejected 0
   malformed 0
-  never 2540 non-canonical
+  never 2492 non-canonical
 
 suite cfg
   pass 1446
@@ -335,12 +381,12 @@ suite parameter-conversions
   malformed 0
 
 suite items
-  pass 844
-  limit 872
+  pass 838
+  limit 842
   rejected 0
   malformed 0
-  never 5601 non-canonical
-  never 54 unmodelled: an inherent method under a receiver that would need a refcount or an allocation
+  never 5637 non-canonical
+  never 54 unmodelled: an inherent method under `self: Rc<Self>`, `self: Arc<Self>` or `self: Pin<Box<Self>>`
 
 suite agreements
   pass 815
@@ -409,11 +455,11 @@ suite lent-places
 
 suite routes
   pass 140
-  limit 524
+  limit 514
   rejected 33
   malformed 0
   never 104 non-canonical
-  never 27 unmodelled: a limit beside a rejection the limit does not replace
+  never 37 unmodelled: a limit beside a rejection the limit does not replace
   never 36 unmodelled: a return for the subject's lifetime outside an inherent place over `&'a P0`
 
 suite route-pairs
@@ -583,11 +629,12 @@ suite third-conversions
 
 suite trait-objects
   pass 180
-  limit 249
+  limit 231
   rejected 39
   malformed 0
   never 108 non-canonical
   never 72 unmodelled: a block body for a future return
+  never 18 unmodelled: a limit beside a rejection the limit does not replace
 
 suite trait-object-builds
   pass 120
@@ -669,31 +716,31 @@ suite pinned
   malformed 0
 
 suite array
-  pass 16162
+  pass 19447
   limit 0
   rejected 0
   malformed 0
-  rows 16162
-  covered 121323
-  unreached 223085
+  rows 19447
+  covered 135430
+  unreached 257346
 
 suite array-limits
   pass 0
-  limit 1099
+  limit 1248
   rejected 0
   malformed 0
-  rows 1099
-  covered 15217
-  unreached 8017
+  rows 1248
+  covered 16285
+  unreached 8511
 
 suite array-rejected
   pass 0
   limit 0
-  rejected 1281
+  rejected 1382
   malformed 0
-  rows 1281
-  covered 13528
-  unreached 9706
+  rows 1382
+  covered 14220
+  unreached 10576
 
 suite known
   pass 0

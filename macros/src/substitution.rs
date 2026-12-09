@@ -37,6 +37,10 @@ pub(crate) struct Substitution {
     written: HashSet<String>,
     /// The projections that could not be written, reported after a visit.
     errors: Vec<Error>,
+    /// The item of the trait whose signature is being visited, which a
+    /// sentence about a projection in it names: the projection's own
+    /// tokens may be another crate's.
+    item: Option<String>,
     /// Whether a type put in a parameter's place is located where the
     /// parameter was: so for a partial block's header renaming the
     /// subject's parameters, whose arguments would otherwise put a
@@ -222,6 +226,7 @@ impl Substitution {
             in_scope: scope.params.iter().map(parameter_name).collect(),
             written: HashSet::new(),
             errors: vec![],
+            item: None,
             relocate: false,
         };
         for (param, argument) in pairs {
@@ -341,6 +346,11 @@ impl Substitution {
             .map(|(_, expr)| expr)
     }
 
+    /// Names the item of the trait whose signature is visited next.
+    pub(crate) fn within(&mut self, item: &Ident) {
+        self.item = Some(item.to_string());
+    }
+
     /// Reports the projections the last visits could not write.
     pub(crate) fn check(&mut self) -> Result<()> {
         match combined(std::mem::take(&mut self.errors)) {
@@ -389,9 +399,13 @@ impl Substitution {
             .map(|segment| segment.ident.to_string())
             .collect::<Vec<_>>()
             .join("::");
+        let names = match &self.item {
+            Some(item) => format!("`{item}` names `{projection}`, which"),
+            None => format!("`{projection}`"),
+        };
         self.errors.push(Error::new_spanned(
             &*type_path,
-            format!("`{projection}` cannot be written with `{argument}` for `{parameter}`, which has no single bound to say which trait `{assoc}` belongs to; write `<{parameter} as Trait>::{assoc}` in the trait"),
+            format!("{names} cannot be written with `{argument}` for `{parameter}`: `{parameter}` has no single bound to say which trait `{assoc}` belongs to; write `<{parameter} as Trait>::{assoc}` in the trait"),
         ));
     }
 }
@@ -881,10 +895,31 @@ mod tests {
         let mut substitution = Substitution::of_trait(&item_trait, &path, &scope).unwrap();
         let mut ty: Type = parse_quote!(F::Value);
         substitution.visit_type_mut(&mut ty);
-        let error = substitution.check().unwrap_err().to_string();
+        assert_eq!(
+            substitution.check().unwrap_err().to_string(),
+            "`F::Value` cannot be written with `Json` for `F`: `F` has no single bound to say which trait `Value` belongs to; write `<F as Trait>::Value` in the trait"
+        );
+        // Within an item, the sentence names the item, since the
+        // projection's tokens may be another crate's.
+        let method: Ident = parse_quote!(encode);
+        substitution.within(&method);
+        let mut ty: Type = parse_quote!(F::Value);
+        substitution.visit_type_mut(&mut ty);
+        assert_eq!(
+            substitution.check().unwrap_err().to_string(),
+            "`encode` names `F::Value`, which cannot be written with `Json` for `F`: `F` has no single bound to say which trait `Value` belongs to; write `<F as Trait>::Value` in the trait"
+        );
+        let constant: Ident = parse_quote!(WIDTH);
+        substitution.within(&constant);
+        let mut ty: Type = parse_quote!(Option<F::Value>);
+        substitution.visit_type_mut(&mut ty);
         assert!(
-            error.starts_with("`F::Value` cannot be written with `Json` for `F`"),
-            "{error}"
+            substitution
+                .check()
+                .unwrap_err()
+                .to_string()
+                .starts_with("`WIDTH` names `F::Value`, which"),
+            "the last item named is the one named"
         );
         // The enum's own parameter stands before `::` as it is.
         let path: Path = parse_quote!(Encoder<T>);

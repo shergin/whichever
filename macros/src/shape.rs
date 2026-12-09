@@ -10,6 +10,7 @@ use syn::{
 
 use crate::options::TraitOptions;
 use crate::refusal::WayOut;
+use crate::spelling;
 
 /// Returns the identifier of a bare single-segment path type without
 /// arguments, such as a type parameter or a primitive.
@@ -295,6 +296,11 @@ pub(crate) fn future_output(ty: &Type) -> Option<(Option<&Type>, FutureShape)> {
 
 /// What the classification of a return type depends on besides the type.
 pub(crate) struct ReturnSite<'a> {
+    /// The method's name, which a sentence about its signature names: the
+    /// signature's own tokens may be another crate's, where the sentence
+    /// lands on the block's header and nothing else says which method it
+    /// means.
+    pub(crate) method: &'a Ident,
     /// The subject's name, for the message about a `Self` that cannot be
     /// wrapped back into it.
     pub(crate) subject: &'a Ident,
@@ -309,6 +315,10 @@ pub(crate) struct ReturnSite<'a> {
     /// name and the partial impl block that says so, spelled out. A
     /// required method has none, and neither has an inherent method.
     pub(crate) default: Option<(&'a Ident, &'a str)>,
+    /// The partial impl block a trait's method is written in, spelled out,
+    /// which a sentence about a signature no arm is written for names. An
+    /// inherent method has none.
+    pub(crate) block: Option<&'a str>,
 }
 
 /// Classifies what the arms of a method must do with the payload's result,
@@ -334,6 +344,7 @@ pub(crate) fn classify_return(
     let ReturnType::Type(_, ty) = output else {
         return Ok((Conversion::Keep, None));
     };
+    let declared = ty;
     let (ty, future) = match future_output(ty) {
         Some((Some(output), shape)) => (output, Some(shape)),
         // A future without an `Output` has nothing to convert; an opaque
@@ -361,7 +372,7 @@ pub(crate) fn classify_return(
     if let Some(opaque) = first_impl_trait(ty) {
         return Err(Error::new_spanned(
             opaque,
-            format!("a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or {} where every variant reaches one type", site.way_out.of_method()),
+            format!("`{}` returns `{}`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or {} where every variant reaches one type", site.method, spelling::spelled(declared), site.way_out.of_method()),
         ));
     }
     let conversion = return_model(ty, options, site)?;
@@ -538,15 +549,17 @@ fn ungrouped(mut ty: &Type) -> &Type {
 /// to: the payload's `Buffered<Payload>` is not the subject's.
 fn self_limit(whole: &Type, site: &ReturnSite) -> Error {
     let ReturnSite {
+        method,
         subject,
         way_out,
         default,
         ..
     } = site;
     let by_hand = way_out.of_method();
+    let returned = spelling::spelled(whole);
     let message = match default {
-        Some((method, block_header)) => format!("this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; leave the method to the trait's default with `#[dispatch(default)] fn {method}(..);` in a `#[whichever::dispatch] {block_header}` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
-        None => format!("this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
+        Some((_, block_header)) => format!("`{method}` returns `{returned}`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; leave it to the trait's default with `#[dispatch(default)] fn {method}(..);` in a `#[whichever::dispatch] {block_header}` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
+        None => format!("`{method}` returns `{returned}`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
     };
     Error::new_spanned(whole, message)
 }
@@ -663,6 +676,43 @@ pub(crate) enum ReceiverKind {
     /// `self: Pin<&Self>` and `self: Pin<&mut Self>`: unpinned, matched, and
     /// the payload pinned again, which needs every payload to be `Unpin`.
     Pinned(Borrow),
+    /// `self: Rc<Self>` and `self: Arc<Self>`: the subject is matched
+    /// through the pointer, and a `deref` target that holds the same kind
+    /// of pointer and is marked `clone` hands a clone of its own over, one
+    /// reference count a call, which is why it has to be asked for.
+    Shared(SharedPointer),
+}
+
+/// A pointer that shares what it points at and is handed on by cloning it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SharedPointer {
+    /// `Rc`.
+    Rc,
+    /// `Arc`.
+    Arc,
+}
+
+impl SharedPointer {
+    /// Reads the pointer a path names, by the name it ends in.
+    fn named(ident: &Ident) -> Option<Self> {
+        if ident == "Rc" {
+            return Some(SharedPointer::Rc);
+        }
+        (ident == "Arc").then_some(SharedPointer::Arc)
+    }
+
+    /// Reads what shared pointer `payload` is, when it is one.
+    pub(crate) fn of(payload: &Type) -> Option<Self> {
+        Self::named(&last_segment(payload)?.ident)
+    }
+
+    /// Returns the pointer's name, as a sentence spells it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            SharedPointer::Rc => "Rc",
+            SharedPointer::Arc => "Arc",
+        }
+    }
 }
 
 impl ReceiverKind {
@@ -674,6 +724,8 @@ impl ReceiverKind {
             ReceiverKind::Value(access) => access,
             ReceiverKind::Boxed => Access::Owned,
             ReceiverKind::Pinned(borrow) => borrow.into(),
+            // The pointer lends the subject shared, and nothing more.
+            ReceiverKind::Shared(_) => Access::Shared,
         }
     }
 
@@ -686,32 +738,32 @@ impl ReceiverKind {
             ReceiverKind::Value(access) => access.borrow(),
             ReceiverKind::Boxed => None,
             ReceiverKind::Pinned(borrow) => Some(borrow),
+            ReceiverKind::Shared(_) => Some(Borrow::Shared),
         }
     }
 }
 
 /// Classifies a receiver: the shorthands by their spelling, and a receiver
-/// with a type by that type; any other type is an error.
-pub(crate) fn classify_receiver(receiver: &Receiver) -> Result<ReceiverKind> {
-    let unsupported: &dyn ToTokens = match &receiver.kind {
-        syn::ReceiverKind::Value => return Ok(ReceiverKind::Value(Access::Owned)),
-        syn::ReceiverKind::Reference(_, _, None) => {
-            return Ok(ReceiverKind::Value(Access::Shared));
-        }
-        syn::ReceiverKind::Reference(_, _, Some(_)) => {
-            return Ok(ReceiverKind::Value(Access::Exclusive));
-        }
-        syn::ReceiverKind::Typed(_, ty) => match typed_receiver(ty) {
-            Some(kind) => return Ok(kind),
-            None => &**ty,
-        },
+/// with a type by that type; nothing for one no arm can be written for,
+/// which the caller reports in the words of the method it is reading.
+pub(crate) fn classify_receiver(receiver: &Receiver) -> Option<ReceiverKind> {
+    match &receiver.kind {
+        syn::ReceiverKind::Value => Some(ReceiverKind::Value(Access::Owned)),
+        syn::ReceiverKind::Reference(_, _, None) => Some(ReceiverKind::Value(Access::Shared)),
+        syn::ReceiverKind::Reference(_, _, Some(_)) => Some(ReceiverKind::Value(Access::Exclusive)),
+        syn::ReceiverKind::Typed(_, ty) => typed_receiver(ty),
         // `syn` leaves room for shorthands the language may gain.
+        _ => None,
+    }
+}
+
+/// Returns the tokens of a receiver no arm can be written for, which its
+/// sentence is written on: the receiver's type, or the receiver itself.
+pub(crate) fn unsupported_receiver(receiver: &Receiver) -> &dyn ToTokens {
+    match &receiver.kind {
+        syn::ReceiverKind::Typed(_, ty) => &**ty,
         _ => receiver,
-    };
-    Err(Error::new_spanned(
-        unsupported,
-        "this receiver type is not supported; a receiver is `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` or `self: Pin<&mut Self>`",
-    ))
+    }
 }
 
 /// Classifies a receiver written with a type, `self: Box<Self>`, by that
@@ -732,6 +784,11 @@ fn typed_receiver(ty: &Type) -> Option<ReceiverKind> {
     };
     if segment.ident == "Box" && is_self(argument) {
         return Some(ReceiverKind::Boxed);
+    }
+    if let Some(pointer) = SharedPointer::named(&segment.ident) {
+        if is_self(argument) {
+            return Some(ReceiverKind::Shared(pointer));
+        }
     }
     if segment.ident == "Pin" {
         if let Type::Reference(reference) = argument {
@@ -792,14 +849,19 @@ pub(crate) fn takes_self_argument(signature: &Signature) -> bool {
         FnArg::Typed(pat_type) => {
             matches!(
                 argument_kind(&pat_type.ty),
-                Ok(ArgumentKind::SameVariant(_))
+                Some(ArgumentKind::SameVariant(_))
             )
         }
         FnArg::Receiver(_) => false,
     })
 }
 
-pub(crate) fn argument_kind(ty: &Type) -> Result<ArgumentKind> {
+/// Reads an argument's type: `Self`, `&Self` or `&mut Self`, which the
+/// `match` looks at beside the receiver, or a type that does not mention
+/// `Self`, which is passed on as it is. `None` is a type that mentions
+/// `Self` anywhere else, which no arm can match; the caller holds the
+/// method's name and says so.
+pub(crate) fn argument_kind(ty: &Type) -> Option<ArgumentKind> {
     let (inner, access) = match ty {
         Type::Reference(reference) if reference.mutability.is_some() => {
             (&*reference.elem, Access::Exclusive)
@@ -808,15 +870,12 @@ pub(crate) fn argument_kind(ty: &Type) -> Result<ArgumentKind> {
         other => (other, Access::Owned),
     };
     if is_self(inner) {
-        return Ok(ArgumentKind::SameVariant(access));
+        return Some(ArgumentKind::SameVariant(access));
     }
     if mentions_self(ty) {
-        return Err(Error::new_spanned(
-            ty,
-            "only `Self`, `&Self` and `&mut Self` arguments can be forwarded; this type mentions `Self` elsewhere",
-        ));
+        return None;
     }
-    Ok(ArgumentKind::Plain)
+    Some(ArgumentKind::Plain)
 }
 
 #[cfg(test)]
@@ -827,9 +886,11 @@ mod tests {
     use super::*;
     use crate::words::Words;
 
-    /// The site of a trait method on `Kind`, an enum, or on a struct.
-    fn site(subject: &Ident, one_target: bool) -> ReturnSite<'_> {
+    /// The site of a trait's required `method` on `subject`, an enum, or
+    /// on a struct.
+    fn site<'a>(method: &'a Ident, subject: &'a Ident, one_target: bool) -> ReturnSite<'a> {
         ReturnSite {
+            method,
             subject,
             one_target,
             way_out: WayOut {
@@ -839,6 +900,7 @@ mod tests {
                 words: Words::Enum,
             },
             default: None,
+            block: None,
         }
     }
 
@@ -846,8 +908,13 @@ mod tests {
         Ident::new("Kind", proc_macro2::Span::call_site())
     }
 
+    /// The method the sentences about a return type name.
+    fn buffered() -> Ident {
+        Ident::new("buffered", proc_macro2::Span::call_site())
+    }
+
     fn model(ty: Type, options: Option<&TraitOptions>) -> Result<Conversion> {
-        return_model(&ty, options, &site(&kind(), false))
+        return_model(&ty, options, &site(&buffered(), &kind(), false))
     }
 
     /// A options fixing the associated type `name` on the enum.
@@ -929,7 +996,7 @@ mod tests {
 
     #[test]
     fn receivers_are_classified_by_their_spelling_or_type() {
-        let receiver = |receiver: Receiver| classify_receiver(&receiver);
+        let receiver = |receiver: Receiver| classify_receiver(&receiver).ok_or(());
         assert!(matches!(
             receiver(parse_quote!(&self)),
             Ok(ReceiverKind::Value(Access::Shared))
@@ -986,36 +1053,116 @@ mod tests {
             receiver(parse_quote!(self: Pin<&Self>)),
             Ok(ReceiverKind::Pinned(Borrow::Shared))
         ));
-        assert!(receiver(parse_quote!(self: Rc<Self>)).is_err());
-        assert!(receiver(parse_quote!(self: Arc<Self>)).is_err());
+        assert!(matches!(
+            receiver(parse_quote!(self: Rc<Self>)),
+            Ok(ReceiverKind::Shared(SharedPointer::Rc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(self: Arc<Self>)),
+            Ok(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
         assert!(receiver(parse_quote!(self: &Rc<Self>)).is_err());
+        assert!(receiver(parse_quote!(self: Pin<Box<Self>>)).is_err());
+    }
+
+    #[test]
+    fn a_shared_receiver_is_read_by_the_name_its_pointer_ends_in() {
+        let receiver = |receiver: Receiver| classify_receiver(&receiver);
+        assert!(matches!(
+            receiver(parse_quote!(self: std::rc::Rc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Rc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(self: ::std::sync::Arc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
+        assert!(matches!(
+            receiver(parse_quote!(mut self: Arc<Self>)),
+            Some(ReceiverKind::Shared(SharedPointer::Arc))
+        ));
+        assert!(
+            receiver(parse_quote!(self: Arc<Circle>)).is_none(),
+            "a pointer to another type is no receiver of the subject"
+        );
+        assert!(
+            receiver(parse_quote!(self: Arc<Self, Global>)).is_none(),
+            "a pointer with an allocator is not read"
+        );
+        assert!(receiver(parse_quote!(self: Weak<Self>)).is_none());
+        assert!(receiver(parse_quote!(self: Pin<Arc<Self>>)).is_none());
+        assert!(receiver(parse_quote!(self: Arc<&Self>)).is_none());
+    }
+
+    #[test]
+    fn a_shared_receiver_lends_the_subject_shared() {
+        for pointer in [SharedPointer::Rc, SharedPointer::Arc] {
+            assert!(ReceiverKind::Shared(pointer).access() == Access::Shared);
+            assert!(ReceiverKind::Shared(pointer).borrow() == Some(Borrow::Shared));
+        }
+    }
+
+    #[test]
+    fn the_receivers_sentence_is_on_its_type_or_on_the_receiver() {
+        let spelled = |receiver: Receiver| {
+            unsupported_receiver(&receiver)
+                .to_token_stream()
+                .to_string()
+        };
+        let ty = |ty: Type| ty.to_token_stream().to_string();
+        assert_eq!(
+            spelled(parse_quote!(self: Pin<Box<Self>>)),
+            ty(parse_quote!(Pin<Box<Self>>))
+        );
+        assert_eq!(
+            spelled(parse_quote!(self: Weak<Self>)),
+            ty(parse_quote!(Weak<Self>))
+        );
+    }
+
+    #[test]
+    fn a_shared_pointer_is_read_by_the_name_its_path_ends_in() {
+        let of = |ty: Type| SharedPointer::of(&ty);
+        assert!(of(parse_quote!(Rc<Circle>)) == Some(SharedPointer::Rc));
+        assert!(of(parse_quote!(std::rc::Rc<dyn Shape>)) == Some(SharedPointer::Rc));
+        assert!(of(parse_quote!(Arc<Circle>)) == Some(SharedPointer::Arc));
+        assert!(of(parse_quote!(::std::sync::Arc<dyn Shape + Send>)) == Some(SharedPointer::Arc));
+        assert!(of(parse_quote!(Box<Circle>)).is_none());
+        assert!(
+            of(parse_quote!(&'a Circle)).is_none(),
+            "a reference shares what it points at, and cloning it hands over no pointer"
+        );
+        assert!(of(parse_quote!(Weak<Circle>)).is_none());
+        assert!(of(parse_quote!(Circle)).is_none());
+        assert_eq!(SharedPointer::Rc.name(), "Rc");
+        assert_eq!(SharedPointer::Arc.name(), "Arc");
     }
 
     #[test]
     fn self_arguments_are_told_from_the_rest() {
         assert!(matches!(
             argument_kind(&parse_quote!(&Self)),
-            Ok(ArgumentKind::SameVariant(Access::Shared))
+            Some(ArgumentKind::SameVariant(Access::Shared))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(&mut Self)),
-            Ok(ArgumentKind::SameVariant(Access::Exclusive))
+            Some(ArgumentKind::SameVariant(Access::Exclusive))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(Self)),
-            Ok(ArgumentKind::SameVariant(Access::Owned))
+            Some(ArgumentKind::SameVariant(Access::Owned))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(u32)),
-            Ok(ArgumentKind::Plain)
+            Some(ArgumentKind::Plain)
         ));
-        assert!(argument_kind(&parse_quote!(Option<&Self>)).is_err());
+        assert!(argument_kind(&parse_quote!(Option<&Self>)).is_none());
     }
 
     #[test]
     fn futures_are_awaited_and_other_opaque_returns_are_limits() {
         let kind = kind();
-        let returns = |output: ReturnType| classify_return(&output, None, &site(&kind, false));
+        let returns =
+            |output: ReturnType| classify_return(&output, None, &site(&buffered(), &kind, false));
         let (model, future) = returns(parse_quote!(-> impl Future<Output = Self> + Send)).unwrap();
         assert!(matches!(future, Some(FutureShape::Opaque)));
         assert_eq!(model, Conversion::Rewrap);
@@ -1036,7 +1183,7 @@ mod tests {
         let kind = kind();
         let options = overriding("Error");
         let returns = |output: ReturnType| {
-            classify_return(&output, Some(&options), &site(&kind, false)).unwrap()
+            classify_return(&output, Some(&options), &site(&buffered(), &kind, false)).unwrap()
         };
         let (model, future) = returns(parse_quote!(
             -> ::core::pin::Pin<Box<dyn ::core::future::Future<Output = u32> + Send + 'async_trait>>
@@ -1067,8 +1214,9 @@ mod tests {
     #[test]
     fn one_target_forwards_an_opaque_return_as_it_is() {
         let kind = kind();
-        let returns =
-            |output: ReturnType| classify_return(&output, None, &site(&kind, true)).unwrap();
+        let returns = |output: ReturnType| {
+            classify_return(&output, None, &site(&buffered(), &kind, true)).unwrap()
+        };
         let (model, future) = returns(parse_quote!(-> impl Iterator<Item = u32>));
         assert!(model == Conversion::Keep && future.is_none());
         let (model, future) = returns(parse_quote!(-> impl Future<Output = u32> + Send));
@@ -1099,28 +1247,66 @@ mod tests {
     #[test]
     fn the_self_limit_offers_a_provided_method_the_default() {
         let kind = kind();
-        let method = Ident::new("buffered", proc_macro2::Span::call_site());
+        let method = buffered();
         let output: Type = parse_quote!(Buffered<Self>);
         let provided = ReturnSite {
             default: Some((&method, "impl Source for Kind")),
-            ..site(&kind, false)
+            block: Some("impl Source for Kind"),
+            ..site(&method, &kind, false)
         };
-        let error = return_model(&output, None, &provided)
+        assert_eq!(
+            return_model(&output, None, &provided)
+                .unwrap_err()
+                .to_string(),
+            "`buffered` returns `Buffered<Self>`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; leave it to the trait's default with `#[dispatch(default)] fn buffered(..);` in a `#[whichever::dispatch] impl Source for Kind` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand"
+        );
+        assert_eq!(
+            return_model(&output, None, &site(&method, &kind, false))
+                .unwrap_err()
+                .to_string(),
+            "`buffered` returns `Buffered<Self>`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand",
+            "a required method is offered no default"
+        );
+    }
+
+    #[test]
+    fn the_self_limit_names_the_whole_return_type() {
+        let error = model(parse_quote!(Option<(Self, Vec<Self>)>), None)
             .unwrap_err()
             .to_string();
         assert!(
-            error.contains("`#[dispatch(default)] fn buffered(..);`"),
+            error.starts_with(
+                "`buffered` returns `Option<(Self, Vec<Self>)>`, which mentions `Self`"
+            ),
             "{error}"
         );
-        assert!(
-            error.contains("`#[whichever::dispatch] impl Source for Kind` block"),
-            "{error}"
+    }
+
+    #[test]
+    fn an_opaque_return_type_is_named_with_its_method_and_declared_type() {
+        let kind = kind();
+        let method = buffered();
+        let refused =
+            |output: ReturnType| match classify_return(&output, None, &site(&method, &kind, false))
+            {
+                Ok(_) => panic!("expected an error"),
+                Err(error) => error.to_string(),
+            };
+        let rest = "and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type";
+        assert_eq!(
+            refused(parse_quote!(-> impl Iterator<Item = u32>)),
+            format!("`buffered` returns `impl Iterator<Item = u32>`, {rest}")
         );
-        let error = return_model(&output, None, &site(&kind, false))
-            .unwrap_err()
-            .to_string();
-        assert!(!error.contains("#[dispatch(default)]"), "{error}");
-        assert!(!error.contains("impl Source for Kind"), "{error}");
+        assert_eq!(
+            refused(parse_quote!(-> Result<impl Iterator<Item = u32>, E>)),
+            format!("`buffered` returns `Result<impl Iterator<Item = u32>, E>`, {rest}"),
+            "the type is named as declared, not the opaque part alone"
+        );
+        assert_eq!(
+            refused(parse_quote!(-> impl Future<Output = impl Iterator<Item = u32>>)),
+            format!("`buffered` returns `impl Future<Output = impl Iterator<Item = u32>>`, {rest}"),
+            "a future is named whole, not by its output"
+        );
     }
 
     /// The way a place is handed over under `lift`, spelled `"&"`, `"&mut"`,

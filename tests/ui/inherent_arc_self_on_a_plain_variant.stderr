@@ -1,0 +1,10 @@
+error: `spawn` takes `self: Arc<Self>`, and `Plain` holds a plain `Base`; hold `Arc<Base>` in a `#[dispatch(deref, clone)]` variant, or give it a body
+  --> tests/ui/inherent_arc_self_on_a_plain_variant.rs:17:11
+   |
+17 |     Plain(Base),
+   |           ^^^^
+...
+20 | #[whichever::dispatch]
+   | ---------------------- in this attribute macro expansion
+   |
+   = note: this error originates in the macro `Kind` which comes from the expansion of the attribute macro `whichever::dispatch` (in Nightly builds, run with -Z macro-backtrace for more info)

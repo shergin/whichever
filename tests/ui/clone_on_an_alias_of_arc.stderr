@@ -1,0 +1,5 @@
+error: `clone` hands a method that takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it is written on, which is read by the name its type ends in, and `Shared<Base>` ends in neither; drop `clone`, or spell the pointer `Rc<..>` or `Arc<..>`
+  --> tests/ui/clone_on_an_alias_of_arc.rs:23:23
+   |
+23 |     #[dispatch(deref, clone)]
+   |                       ^^^^^

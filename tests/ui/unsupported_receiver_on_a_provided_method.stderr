@@ -1,0 +1,10 @@
+error: `pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; the receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`, `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or `self: Arc<Self>` over a pointer marked `clone`; leave it to the trait's default with `#[dispatch(default)] fn pinned(..);` in a `#[whichever::dispatch] impl Service for Wrapper` block, or write it there
+  --> tests/ui/unsupported_receiver_on_a_provided_method.rs:10:21
+   |
+10 |     fn pinned(self: Pin<Box<Self>>) -> u32 {
+   |                     ^^^^^^^^^^^^^^
+...
+23 | #[whichever::dispatch(Service)]
+   |                       ------- in this macro invocation
+   |
+   = note: this error originates in the macro `Service` (in Nightly builds, run with -Z macro-backtrace for more info)

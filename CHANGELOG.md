@@ -5,6 +5,120 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- A variant or a field that holds an `Rc` or an `Arc` can now say
+  `clone` beside `deref`, `#[dispatch(deref, clone)] inner: Arc<Service>`,
+  and a method that takes `self: Arc<Self>`, or `self: Rc<Self>` over an
+  `Rc`, is forwarded through it. The value is matched through its
+  pointer, and the payload is handed a clone of the variant's or the
+  field's own pointer, `<Service as Trait>::spawn(Clone::clone(inner))`,
+  which is what a hand writes, `Arc::clone(&self.inner).spawn()`. The
+  clone is one reference count a call, which the signature does not ask
+  for, so it is never done unasked, and nothing else about the variant
+  or the field changes: every other method is forwarded as with `deref`
+  alone. Until the call returns, the forwarded method sees one more owner
+  of its pointer than without the wrapper, the clone and the holder's
+  own pointer, since your value's own pointer is let go after the call;
+  so `Arc::try_unwrap(self)` or `Arc::get_mut` in it does not succeed
+  through the wrapper. A method that returns a boxed future, as
+  `#[async_trait]` writes an `async fn`, is forwarded inside a future of
+  its own, `Box::pin(async move { match &*self { .. } })`, with the
+  forwarded call awaited in it: your value's pointer moves into the
+  future, the clone is made when it is polled, and the wrapper and all
+  it holds are dropped after the forwarded call completes, as in a
+  hand-written `async fn` under `#[async_trait]`, where handing the
+  payload's future back as it was would drop the wrapper before any of
+  the forwarded work ran. `clone` goes with `deref`, and alone it is an
+  error. The pointer's kind is read from the name its type ends in, as a
+  `Box`'s is, since a macro sees the type as it is spelled, and the
+  receiver's kind and the holder's have to match. `clone` on a type that
+  ends in neither is an error on `clone`: "`clone` hands a method that
+  takes `self: Rc<Self>` or `self: Arc<Self>` a clone of the pointer it
+  is written on, which is read by the name its type ends in, and
+  `Box<Base>` ends in neither; drop `clone`, or spell the pointer
+  `Rc<..>` or `Arc<..>`". So a type alias of `Arc`,
+  `type Shared<T> = Arc<T>;`, gets that error, and the field is spelled
+  `Arc<..>` or `std::sync::Arc<..>`; another crate's type named `Arc`
+  passes the check and is then rustc's type error. It
+  works for a trait dispatched from the enum's or the struct's own
+  attribute, in a partial impl block, where the method may be listed in
+  `forward(..)`, and for an inherent `#[dispatch(*)]` method. A plain
+  payload, a `Box` or another pointer, the pointer without `deref` or
+  without `clone`, and a route that goes on past the pointer,
+  `via = *.inner`, are one sentence each on the payload, such as
+  "`spawn` takes `self: Arc<Self>`, and `Wrapper` dereferences an
+  `Arc<Base>`, which is handed over only as a clone, one more reference
+  count a call; say so with `#[dispatch(deref, clone)]` on the field, or
+  implement the method by hand". Both receivers used to be refused
+  outright. The decision record "A shared pointer is cloned where its
+  holder says so" has the reasons, and `docs/routes.md`,
+  `docs/options.md`, `docs/limits.md`, `docs/troubleshooting.md`,
+  `docs/structs.md`, `docs/partial-impl-blocks.md`,
+  `docs/what-is-generated.md`, `docs/comparison.md`, the README and the
+  crate docs say so.
+  Fifteen snapshots are new and three changed, `rc_self_receiver`,
+  `two_unsupported_methods` and
+  `block_forward_entry_that_cannot_be_forwarded`, each to the sentence it
+  gets now, and the expansion golden `receivers` gains the three forms.
+- A method whose receiver is not forwarded now gets a sentence that
+  names the method, the receiver and the way out: "`pinned` takes
+  `self: Pin<Box<Self>>`, a receiver that is not forwarded; the
+  receivers are `self`, `&self`, `&mut self`, `self: Box<Self>`,
+  `self: Pin<&Self>` and `self: Pin<&mut Self>`, and `self: Rc<Self>` or
+  `self: Arc<Self>` over a pointer marked `clone`; leave it to the
+  trait's default with `#[dispatch(default)] fn pinned(..);` in a
+  `#[whichever::dispatch] impl Service for Wrapper` block, or write it
+  there". A required method's ends with the block to write, named by
+  its header, "write the method in a `#[whichever::dispatch] impl
+  Service for Wrapper` block", and an inherent method's names its own
+  way out. It used to read "this receiver type is not supported;
+  a receiver is ..", which said nothing of which method it meant where
+  the trait is another crate's and the error lands on the block's header
+  (#62). The unknown-option errors of a variant, a field and a variant's
+  field now name `clone` after `deref` in their lists of options.
+  Four snapshots are new and two changed, `variant_option` and
+  `trait_named_on_a_variants_field`, whose lists name `clone`.
+- The errors about a method's signature that did not say which method
+  they meant now name it, since where the trait is another crate's the
+  error lands on the `#[whichever::dispatch(..)]` attribute or a partial
+  impl block's header and nothing else says. A return-position
+  `impl Trait` begins "`items` returns `impl Iterator<Item = u32> + '_`,
+  and a return-position `impl Trait` is not forwarded by a `match`". A
+  `Self` in a return type that cannot be wrapped back begins "`rebuild`
+  returns `Fallible<Self>`, which mentions `Self` where `whichever`
+  cannot wrap the payload's result back into `Kind`". A `Self` nested in
+  an argument reads "`merge` takes `other: Option<&Self>`, which
+  mentions `Self` where no arm can match it: only `Self`, `&Self` and
+  `&mut Self` arguments are forwarded; write the method in a
+  `#[whichever::dispatch] impl Merge for Kind` block", and offers a
+  provided method the trait's default, where it used to name no way out.
+  A projection through a parameter with two bounds names the method,
+  type or const that uses it: "`encode` names `F::Value`, which cannot
+  be written with `Json` for `F`: `F` has no single bound to say which
+  trait `Value` belongs to; write `<F as Trait>::Value` in the trait".
+  A macro invoked among the trait's items names the trait and the macro:
+  "`Shape` invokes `more!` among its items, and a macro invocation
+  inside the trait is not read, so what it declares cannot be forwarded;
+  write the items out in the trait", where it read "macro invocations
+  inside the trait are not supported". An error that tells you to write
+  a method in a partial impl block names the block by its header, and a
+  marked method with a body there is told to drop its mark, so that the
+  body handles every variant, also where the trait gives the method a
+  default. Three errors about a dereferenced pointer now say "an" before
+  a spelling that starts with a vowel or with `Rc`, "dereferences an
+  `Rc<Leaf>`" or "an `Arc<Leaf>`", where they read "a `Rc<..>`" and
+  "a `Arc<..>`". The limits themselves are unchanged. `docs/limits.md`,
+  `docs/troubleshooting.md`, `docs/partial-impl-blocks.md`,
+  `docs/tutorial.md` and the crate docs say so. Four snapshots are new
+  and 27 changed.
+- A mark in a partial impl block, or an entry of `forward(..)`, that
+  names no method the trait writes out is now passed over when the trait
+  invokes a macro among its items. The macro may declare that method,
+  and what it declares is not read, so the "`Shape` has no method
+  `more`" error that used to come beside the trait's own could be false;
+  the trait's error, "`Shape` invokes `more!` among its items", is now
+  the only one. `docs/limits.md`, `docs/partial-impl-blocks.md`,
+  `docs/troubleshooting.md` and the crate docs say so. One snapshot is
+  new, and none changed.
 - A partial impl block's attribute now takes `forward(name, ..)`, the
   methods the block forwards as they are (#49). Without it, a method the
   block does not hold is forwarded, a method the trait gains later
@@ -26,9 +140,10 @@ changes are expected and listed without apology.
   `#[cfg]`, so it is the block's in every build and `forward(..)` has
   none to forward it in; drop it from the list". A listed method that cannot be forwarded gets its usual
   error on its name in the list, where it used to land on the block's
-  header when the trait is another crate's. The impl is still written,
-  forwarding what the block does not hold, so each error is the only
-  one. An entry for a method the trait has under a `#[cfg]` that is off
+  header when the trait is another crate's. The impl is still written:
+  a provided method the block leaves out stays at the trait's default,
+  and a required one is forwarded, so that the impl is whole. So each
+  error is the only one. An entry for a method the trait has under a `#[cfg]` that is off
   in this build is passed over, so the list needs no `#[cfg]`; behind a
   carrier macro written by an older `whichever` it is an error that says
   to mark the method under that `#[cfg]`. A method the block writes or
@@ -51,7 +166,7 @@ changes are expected and listed without apology.
   "A block may account for every method" has the reasons, and
   `docs/partial-impl-blocks.md`, `docs/options.md`, `docs/structs.md`,
   `docs/limits.md`, `docs/troubleshooting.md`, `docs/glossary.md`,
-  `docs/comparison.md` and the crate docs say so. Fifteen snapshots are
+  `docs/comparison.md` and the crate docs say so. Sixteen snapshots are
   new, and one changed: `block_unknown_option`, whose sentence now lists
   the option.
 - The carrier macro that `#[dispatchable]` leaves next to a trait now

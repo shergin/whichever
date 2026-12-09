@@ -1,0 +1,5 @@
+error: `spawn` takes `self: Arc<Self>`, and `Wrapper` holds a plain `Base`; hold `Arc<Base>` in a `#[dispatch(deref, clone)]` field, or implement the method by hand
+  --> tests/ui/arc_self_on_a_plain_field.rs:20:16
+   |
+20 | struct Wrapper(Base);
+   |                ^^^^

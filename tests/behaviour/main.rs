@@ -73,6 +73,7 @@ mod same_named_traits_in_one_crate;
 mod self_arguments;
 mod self_returns;
 mod several_traits;
+mod shared_pointer_receivers;
 mod trait_objects_in_deref_variants;
 mod tuple_const_override;
 mod tuple_returns;

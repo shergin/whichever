@@ -32,6 +32,7 @@ and is not read either.
 | [`from = false`](#options-on-a-variant) | on a variant | Leaves the variant out of `From` and `TryFrom`. |
 | [`try_from = true`](#options-on-a-variant) | on a variant | Adds `TryFrom` for this variant's payload alone. |
 | [`deref`](#options-on-a-variant) | on a variant, or on the marked field | Calls the trait on what the payload dereferences to. |
+| [`clone`](routes.md#hand-the-pointer-on-clone) | beside `deref`, on a variant or a field that holds an `Rc` or an `Arc` | Forwards a method that takes `self: Rc<Self>` or `self: Arc<Self>` by handing the payload a clone of that pointer, one reference count a call. |
 | [`via = route`](#options-on-a-variant) | on a variant, or on the marked field | Calls the trait on a field of the payload, or on what a method returns. |
 | [`via_mut = route`](#options-on-a-variant) | on a variant, or on the marked field | The route the methods that borrow the target mutably take instead. |
 | [`#[dispatch]`](#the-marked-field) | on one field of a variant | Picks the field to forward to, in a variant with several fields or a named one. |
@@ -333,7 +334,7 @@ let wire: Wire = message.into();
 
 ## Options on a variant
 
-Five options go on a variant, in `#[dispatch(..)]` above it:
+Six options go on a variant, in `#[dispatch(..)]` above it:
 
 ```rust
 #[whichever::dispatch(Shape)]
@@ -359,6 +360,15 @@ pub enum AnyShape<'a> {
 - **`deref`** calls the trait on what the payload dereferences to. So a
   `Box<T>`, `Rc<T>`, `Arc<T>`, `&T` or `&mut T` payload is forwarded like
   a plain `T`.
+- **`clone`**, beside `deref` on a variant that holds an `Rc` or an
+  `Arc`, forwards a method that takes `self: Rc<Self>` or
+  `self: Arc<Self>`: the payload is handed a clone of the variant's own
+  pointer, `#[dispatch(deref, clone)] Shared(Arc<Circle>)`. The clone
+  costs one reference count a call, which the signature does not ask
+  for, so it is never done unasked. Without `deref`, `clone` is an error
+  that says to write `#[dispatch(deref, clone)]`, and the variant is
+  otherwise read as if `deref` were there, so that error stands alone.
+  See [Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
 - **`via = route`** calls the trait on a field of the payload, or on what
   a method of it returns.
 - **`via_mut = route`** is the route that the methods borrowing the
@@ -366,8 +376,8 @@ pub enum AnyShape<'a> {
   beside one that lends shared: `#[dispatch(via = .data(), via_mut =
   .data_mut())]`.
 
-`deref`, `via` and `via_mut` are routes. [Reaching the target](routes.md) has
-everything about them.
+`deref`, `via` and `via_mut` are routes, and `clone` goes with `deref`.
+[Reaching the target](routes.md) has everything about them.
 
 ### The marked field
 
@@ -384,8 +394,8 @@ pub enum AnyShape {
 
 Without the mark, you get an error on the variant.
 
-The marked field takes `deref`, `via = route` and `via_mut = route`, and
-nothing else. A route for a mutable borrow goes on the variant or on its
+The marked field takes `deref`, `clone` beside it, `via = route` and
+`via_mut = route`, and nothing else. A route for a mutable borrow goes on the variant or on its
 field, not on both, or you get an error:
 
 - The conversion options (`from`, `try_from`) go on the variant, because

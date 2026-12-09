@@ -1,0 +1,10 @@
+error: `merge` takes `other: Option<&Self>`, which mentions `Self` where no arm can match it: only `Self`, `&Self` and `&mut Self` arguments are forwarded; leave it to the trait's default with `#[dispatch(default)] fn merge(..);` in a `#[whichever::dispatch] impl Merge for Kind` block, or write it there
+  --> tests/ui/nested_self_argument_on_a_provided_method.rs:7:28
+   |
+ 7 |     fn merge(&self, other: Option<&Self>) -> u32 {
+   |                            ^^^^^^^^^^^^^
+...
+27 | #[whichever::dispatch(Merge)]
+   |                       ----- in this macro invocation
+   |
+   = note: this error originates in the macro `Merge` (in Nightly builds, run with -Z macro-backtrace for more info)

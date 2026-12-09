@@ -302,6 +302,12 @@ fn answer_body(writer: &mut Writer, context: &Context, index: usize, x: &str) {
     if context.qualifier.generic == Some(Generic::Turbofish) {
         number.push_str(" + W::VALUE * 10_000");
     }
+    // The owners of the pointer the payload is handed show in the answer,
+    // so an arm that handed it over with another count than the hand's
+    // shows in the law.
+    if let Some(owners) = context.receiver.owners {
+        number.push_str(&format!(" + {owners} as u64 * 100_000_000"));
+    }
     writer.line(format!("let n = {number};"));
     note_or_answer(writer, &context.node, this, index);
 }

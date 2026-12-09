@@ -224,7 +224,7 @@ arm in the body".
 
 ```rust
 struct MethodPlan {               // read off the signature and the entries once
-    receiver: ReceiverKind,       // Value(Access) | Boxed | Pinned(Borrow)
+    receiver: ReceiverKind,       // Value(Access) | Boxed | Pinned(Borrow) | Shared(SharedPointer)
     self_token: Token![self],     // reused, so the `match` shares its hygiene
     arguments: Vec<Ident>,        // the bindings after the receiver
     same_variant: Vec<(usize, Access)>, // the `Self` arguments, matched beside the receiver
@@ -262,6 +262,7 @@ enum Refusal<'a> {                // why one target cannot take one method
     SharedPointerBorrowedMutably(MutableBorrow<'a>),
     MovedOutOfPointer(Taken<'a>),
     NoBoxToHandOver,
+    NoPointerToClone(SharedPointer),
     NotRebuilt,
 }
 
@@ -288,7 +289,10 @@ takes and the target cannot give, as the signature has it (`Taken`,
 `Self` rewrapped through a route, a mutable borrow through a route ending
 in a method call, a mutable borrow through a `Pointer::Shared`, a move out
 of a pointer that is no `Box`, `self: Box<Self>` with no box to hand over,
-and a `Self` the target cannot be rebuilt around. A move is a trait's
+`self: Rc<Self>` or `self: Arc<Self>` with no pointer of that kind,
+dereferenced and marked `clone`, to hand a clone of over
+(`Target::hands_over_a_clone_of`), and a `Self` the target cannot be
+rebuilt around. A move is a trait's
 call, `ArmKind::QualifiedCall`, under `self` by value, which takes its
 target as the signature says; a place under `self` by value or `self:
 Box<Self>` that the return type does not borrow; and a `Self` argument
@@ -332,7 +336,7 @@ using one is compiled out; and it makes the kept `match` look at what the
 forwarding's would,
 through `receiver_scrutinee` in `arm.rs`: `*self` under `self: Box<Self>`,
 `::core::pin::Pin::get_mut(self)` or `get_ref(self)` under a pinned
-receiver; `without_method_attributes` in `dispatch.rs` does the same for a
+receiver, `&*self` under `self: Rc<Self>` or `self: Arc<Self>`; `without_method_attributes` in `dispatch.rs` does the same for a
 rejected inherent block, which is still emitted without its marks.
 `MethodPlan::read` takes the entries the `match` is over: where every one
 is under `#[cfg]`, so that some build may leave none, and the receiver is a
@@ -1993,6 +1997,166 @@ witnesses: `forward-unaccounted-unreported`,
 `forward-conditional-builds-forwarded`. No line of
 `conformance/known.tsv` is added or deleted. Without the option a block is
 as it was.
+
+### Stage 39: shared-pointer receivers
+
+Status: landed on 2026-12-08, unreleased, on the branch
+`arc-self-receivers`, with the record "A shared pointer is cloned where
+its holder says so", which supersedes the answer of "Receivers that would
+allocate are rejected" for `self: Rc<Self>` and `self: Arc<Self>`, on the
+condition that record gave. Two surveyed wrappers forward four such
+methods each by hand, as a clone of the field and a call, and the
+sentence they got named neither the method nor a way out (#62).
+`classify_receiver` reads both receivers as `ReceiverKind::Shared`, by the
+name the pointer's type ends in (`SharedPointer`), and returns nothing for
+a receiver no arm is written for. `clone` is a word of `TargetOptions`,
+beside `deref`, kept by the entry as a `CloneMark`: a method under such a
+receiver is matched through the pointer, `&*self`, and a target that
+`hands_over_a_clone_of` the receiver's kind is handed
+`::core::clone::Clone::clone` of the payload's own pointer. Any other
+target is `Refusal::NoPointerToClone`, one sentence on the payload in the
+words of what it holds: the pointer without the word, the pointer with a
+route that goes on past it, another pointer, the pointer without `deref`,
+or a plain payload. A method that returns a boxed future under such a
+receiver is written inside a future of its own, also where its output is
+kept, so that the subject's pointer lives until the forwarded call
+completes, as a hand's `async fn` under `#[async_trait]` has it; the
+first version handed the payload's future back, and a probe over a
+surveyed wrapper counted the owners, hand against generated, and found
+the wrapper dropped before the first poll. `clone` beside no `deref`, or
+on a payload that is no `Rc` and no `Arc` by its name, is one sentence on
+the word, told once where the subject is (`Entries::misplaced_clones`):
+beside no route it is read as if `deref` were there, anywhere else as if
+it were absent, the subject is not rejected, and a method it would have
+served stands in for its arm without a second sentence
+(`Target::clone_told`). A receiver that is still not forwarded has its
+sentence written where the method is read (`receiver_not_forwarded`),
+with the method's name, the receiver and the way out the path offers
+(`WayOut::in_a_block`). Beside the list of stage 38, a provided method a
+`forward(..)` block does not account for is now left to its default, so
+that what would stop its forward is not told beside the list's sentence.
+Unit tests in `shape.rs`, `options.rs`, `subject.rs`, `forwarding.rs`,
+`refusal.rs`, `spelling.rs` and `marked.rs` pin the reading. Twenty
+compile-fail cases are new: `arc_self_on_each_holder`,
+`arc_self_on_a_field_not_marked_clone`, `arc_self_on_a_plain_field`,
+`arc_self_through_a_route_past_the_pointer`,
+`rc_self_over_an_arc_holder`, `inherent_arc_self_on_a_plain_variant`,
+`clone_without_deref_on_a_variant`,
+`clone_without_deref_on_a_variants_field`,
+`clone_without_deref_on_a_field`,
+`clone_without_deref_on_an_arc_field_called`, `clone_given_twice`,
+`clone_on_a_box`, `clone_on_a_box_field_beside_a_forward_block`,
+`clone_on_a_reference_in_a_variants_field`, `clone_on_an_alias_of_arc`,
+`unsupported_receiver_on_a_provided_method`,
+`unsupported_receiver_on_a_required_method`,
+`unsupported_receiver_on_an_inherent_method`,
+`block_forward_entry_with_a_receiver_not_forwarded` and
+`block_forward_leaving_out_a_provided_method_not_forwarded`. Five
+snapshots changed: `rc_self_receiver`, rewritten for a pointer without
+the word, `two_unsupported_methods` and
+`block_forward_entry_that_cannot_be_forwarded`, each to the sentence its
+`Rc<Self>` method gets on the payload, and `variant_option` and
+`trait_named_on_a_variants_field`, whose lists of options name `clone`.
+The golden `receivers` gained the three forms and is the one that moved.
+The behaviour test `shared_pointer_receivers` runs what forwards and
+counts the owners the callee sees, with a guard that tells when the
+wrapper is dropped under `#[async_trait]`, and `smoke/forward`'s
+`check.py` holds the sentence across crates, on the block's header and on
+a list's entry. In the conformance matrix `recv=rc` and the new
+`recv=arc` are judged per target, `recv=pin-box` is the receiver that is
+still not forwarded, the target values `deref-rc-clone`,
+`deref-arc-clone`, `struct-deref-arc`, `struct-deref-arc-clone`,
+`marked-clone` and `marked-box-clone` are new, with the zones
+`shared-receivers`, `shared-receiver-arguments`, `shared-receiver-paths`,
+`shared-receiver-cfg` and `misplaced-clones` and the limits
+`shared-self-unmarked`, `shared-self-on-other-pointer`,
+`shared-self-plain`, `shared-self-past-pointer`, `clone-without-deref`
+and `clone-on-other-pointer`; `census.txt` was blessed, the arrays
+redrawn. Seven mutants are new, each killed by its witnesses:
+`clone-mark-ignored`, `clone-mark-not-required`,
+`clone-pointer-kinds-not-compared`, `unforwarded-receiver-unnamed`,
+`shared-receiver-future-handed-back`,
+`forward-left-out-provided-method-forwarded` and
+`clone-sentence-repeated-on-the-arm`;
+`forward-entry-sentence-left-on-the-method` takes witnesses under
+`recv=pin-box`. No line of `conformance/known.tsv` is added or deleted.
+A method under either receiver that was one sentence now forwards where
+its holder says `clone`, and nothing that compiled stops compiling.
+
+### Stage 40: a signature's sentence names its method
+
+Status: landed on 2026-12-08, unreleased, on the branch
+`arc-self-receivers`, for the last line of #62, which asked that the
+other sentences about a trait method's signature be checked across
+crates. A sentence about a signature is written on the signature's own
+tokens, and where the trait is another crate's those resolve to the
+attribute that names the trait or to a block's header, so a sentence that
+did not name its method said nothing of which one it meant. A probe of
+two crates over every sentence a signature can draw found five: a
+return-position `impl Trait`, a `Self` the arms cannot wrap back, in both
+its forms, a `Self` nested in an argument, a projection through a
+parameter with two bounds, and a macro invoked among the trait's items.
+`ReturnSite` carries the method's name and, for a trait's method, the
+header of the block it is written in (`method`, `block`), and
+`classify_return` and `self_limit` open with the method and the return
+type as declared. `argument_kind` returns nothing for a type that
+mentions `Self` where no arm can match it, and `MethodPlan::read`, which
+holds the name, writes the sentence with the argument as written and the
+way out of `way_out_of_a_signature`: the trait's default for a provided
+method without a body, the block named by its header for a required one
+(`WayOut::in_a_block`), and the body's way for a marked method that has
+one, also where the trait gives it a default. The receiver's sentence of
+stage 39 takes the same way out, so a required method's names the block
+where it read "a `#[whichever::dispatch] impl` block".
+`Substitution::within` names the item whose signature is visited next,
+and the projection's sentence opens with it, a method, a type or a const.
+The macro's sentence names the trait and the macro's path. The three
+older sentences of `Refusal` about a dereferenced pointer take
+`spelling::article`, "an `Rc<..>`". Unit tests in `shape.rs`,
+`forwarding.rs`, `refusal.rs` and `substitution.rs` pin the wording and
+the ways out. Four compile-fail cases are new:
+`nested_self_argument_on_a_provided_method`,
+`block_nested_self_argument_on_a_mark_with_a_body`,
+`block_unsupported_receiver_on_a_mark_with_a_body` and
+`projection_with_two_bounds_in_a_const`. 27 snapshots changed, each in
+the wording alone: five for `impl Trait`, eight for `Self` in a return
+type, one each for the nested argument, the projection, the macro and the
+receiver's way out, and ten for the article. No golden moved.
+`smoke/forward`'s `check.py` holds the nested argument's sentence across
+crates, under the new feature `merged` of `smoke/traits` and
+`smoke/forward`, and the header in the way out of the receiver's.
+In the conformance matrix the model's wording follows: the receiver's
+way out names the block by its header, the default is offered to a
+provided method only where it has no body in a block, the sentences
+about a dereferenced pointer take the article, and the needles of
+`impl Trait` and of `Self` in a return type open at the method's name;
+the nested argument, the projection and the macro are not in the model.
+It agrees on 82126 cells, with `census.txt` and `known.tsv` as they were
+and no mutant new, the change being the wording's.
+No limit moved: what was one sentence is one sentence, and nothing that
+compiled stops compiling.
+
+### Stage 41: a name a trait's macro may declare
+
+Status: landed on 2026-12-08, unreleased, on the branch
+`arc-self-receivers`. The probe behind stage 40 showed it: over a trait
+that invokes a macro among its items, a block's mark or `forward(..)`
+entry for a method the macro declares drew "`Shape` has no method `more`"
+beside the trait's own sentence, and that second sentence is false where
+the macro declares the method. `Signatures::invokes_a_macro` says whether
+the trait does, and `PartialBlock::unclaimed_marks` and
+`PartialBlock::unaccounted` pass over a name that is no method of such a
+trait, as they pass over a method the carrier names as left out (stage
+37). The trait's sentence fails the build either way, so no mark is
+dropped in silence, which is what the record "A mark for no method is a
+sentence" guards, and a misspelt name is told once the items are written
+out. Unit tests in `partial.rs` pin both. One compile-fail case is new,
+`block_mark_and_entry_a_traits_macro_may_declare`, a mark and a list's
+entry over one trait, each block with the trait's sentence alone.
+The conformance matrix has no trait that invokes a macro among its
+items, so the fix has no mutant: a witness would take a new value of the
+trait's declaration, the macro's sentence as a limit with an anchor in
+the trait, and a zone with the marks and entries for no method.
 
 ## 5. Invariants every stage keeps
 
