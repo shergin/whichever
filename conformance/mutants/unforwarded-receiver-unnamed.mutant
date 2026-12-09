@@ -5,6 +5,13 @@ witness: recv=pin-box
 witness: s0=struct s1=none recv=pin-box qual=provided
 
 find:
+    let method = site.method;
+    let spelled = spelling::spelled(receiver);
+    Error::new_spanned(
+        unsupported_receiver(receiver),
         format!("`{method}` takes `{spelled}`, a receiver that is not forwarded;
 replace:
+    let spelled = spelling::spelled(receiver);
+    Error::new_spanned(
+        unsupported_receiver(receiver),
         format!("this method takes `{spelled}`, a receiver that is not forwarded;

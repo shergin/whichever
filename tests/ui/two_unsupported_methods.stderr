@@ -4,7 +4,7 @@ error: `shared` takes `self: Rc<Self>`, and `Square` holds a plain `Square`; hol
 27 |     Square(Square),
    |            ^^^^^^
 
-error: a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
+error: `points` returns `impl Iterator<Item = u32>`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
   --> tests/ui/two_unsupported_methods.rs:8:25
    |
  8 |     fn points(&self) -> impl Iterator<Item = u32>;

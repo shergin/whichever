@@ -150,8 +150,11 @@ On this page:
   in another crate, and the way out: leave a provided method to the
   trait's default with `#[dispatch(default)]` in a
   [partial impl block](partial-impl-blocks.md), or write the method
-  there. An inherent method's error names its own way out, such as its
-  body.
+  there. For a required method, it names that block by its header, such
+  as `impl Service for Wrapper`. A marked method with a body in a
+  partial impl block is told to drop its mark, so that the body handles
+  every variant. An inherent method's error names its own way out, such
+  as its body.
 - **On an enum, a method without a receiver, such as `fn new() -> Self`,
   needs a default body or an implementation of your own.** It has no
   value to match on, so there is no variant to forward to. Give the trait
@@ -166,7 +169,12 @@ On this page:
   `other: Option<&Self>`, is an error. The argument is matched beside
   `self`, on the same variant, and only a plain `Self`, `&Self` or
   `&mut Self` can be matched that way. Write such a method yourself in a
-  [partial impl block](partial-impl-blocks.md).
+  [partial impl block](partial-impl-blocks.md), or, if the trait gives it
+  a body, leave it to that default with `#[dispatch(default)]` there.
+  The error names the method, the argument and the block to write, since
+  it may land on your attribute when the trait is in another crate:
+  "`merge` takes `other: Option<&Self>`, which mentions `Self` where no
+  arm can match it".
 - **A method whose return type wraps `Self` in anything but `Option`,
   `Result` or a tuple cannot be forwarded.** An example is a combinator,
   `fn buffered(self) -> Buffered<Self>`. The payload returns
@@ -175,7 +183,9 @@ On this page:
   `#[dispatch(default)]` in a [partial impl block](partial-impl-blocks.md).
   The default then wraps the enum. Otherwise the error names the fix
   that fits: implement the method by hand, or, for an inherent method,
-  give it a body.
+  give it a body. The error begins with the method and its return type,
+  "`buffered` returns `Buffered<Self>`", so you can find the method when
+  the error lands on your attribute.
 - **`Option` and `Result` count only by those names, and a tuple only
   outside them.** The return type that can be forwarded is `Self`,
   `Option<Self>`, `Result<Self, E>`, or a tuple of those, such as
@@ -219,7 +229,9 @@ a limit: see [options.md](options.md).
   Otherwise, return a concrete type or a boxed trait object. Where every
   variant does reach one type, write the method in a
   [partial impl block](partial-impl-blocks.md), through an accessor that
-  lends the common target.
+  lends the common target. The error begins with the method and its
+  return type, "`edges` returns `impl Iterator<Item = u32>`", so you can
+  find the method when the error lands on your attribute.
 - **A method with a `Self` argument over several variants needs a
   `mismatch`, even where every variant reaches one type** and a hand would
   forward the two values. The attribute cannot tell that the targets
@@ -375,7 +387,9 @@ method:
 - **A projection through a trait parameter with several bounds cannot
   be qualified at the enum.** With `F: Format + Clone`, `F::Value` has
   no single bound to say which trait `Value` belongs to. Write
-  `<F as Format>::Value` in the trait.
+  `<F as Format>::Value` in the trait. The error names the method, type
+  or const that uses the projection, "`encode` names `F::Value`", since
+  it may land on your attribute when the trait is in another crate.
 - **A partial impl block cannot declare an associated type or const
   under `#[cfg]`.** The forwarded methods convert into the type in every
   build, so it must exist in every build. Put the whole block under the
@@ -823,10 +837,11 @@ under [Associated types and consts](#associated-types-and-consts).
 The [carrier macro](glossary.md#carrier-macro) is the hidden macro
 `#[dispatchable]` leaves next to the trait, holding its signatures.
 
-- **A macro invocation inside a `#[dispatchable]` trait is not
-  supported.** The carrier macro holds the trait's items as they are
-  written, and the items a macro would write are not among them. Write
-  the items out in the trait.
+- **A macro invocation inside a `#[dispatchable]` trait is not read.**
+  The carrier macro holds the trait's items as they are written, and the
+  items a macro would write are not among them, so they cannot be
+  forwarded. The error names the trait and the macro, "`Shape` invokes
+  `more!` among its items". Write the items out in the trait.
 - **One `macro_rules!` may emit a `#[dispatchable]` trait in several
   modules only when at least one token of the trait comes from the
   invocation**, such as its name or a method's name. A trait written out

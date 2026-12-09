@@ -178,7 +178,7 @@ impl<'a> ItemWriter<'a> {
             TraitItem::Macro(item) => {
                 return vec![ItemPlan::Limit(Error::new_spanned(
                     item,
-                    "macro invocations inside the trait are not supported",
+                    format!("`{}` invokes `{}!` among its items, and a macro invocation inside the trait is not read, so what it declares cannot be forwarded; write the items out in the trait", self.of.trait_ident, spelling::spelled(&item.mac.path)),
                 ))]
             }
             _ => return vec![],
@@ -341,6 +341,7 @@ impl<'a> ItemWriter<'a> {
         // are the trait's, which the impl may not strengthen.
         if !assoc.generics.params.is_empty() {
             let mut generics = assoc.generics.clone();
+            self.substitution.within(name);
             self.substitution.distinguish_generics(&mut generics);
             self.substitution.visit_generics_mut(&mut generics);
             self.substitution.check()?;
@@ -417,6 +418,7 @@ impl<'a> ItemWriter<'a> {
             .iter()
             .filter(|attribute| attribute.path().is_ident("cfg"));
         let mut ty = constant.ty.clone();
+        self.substitution.within(name);
         self.substitution.visit_type_mut(&mut ty);
         self.substitution.check()?;
         let value = match options.override_for(name) {
@@ -454,6 +456,7 @@ impl<'a> ItemWriter<'a> {
             Some(forwarded) => (forwarded.sig.clone(), Renaming::default()),
             None => {
                 let mut signature = method.function.sig.clone();
+                self.substitution.within(method.ident());
                 let renaming = self.substitution.distinguish(&mut signature);
                 self.substitution.visit_signature_mut(&mut signature);
                 self.substitution.check()?;
@@ -471,10 +474,12 @@ impl<'a> ItemWriter<'a> {
         }
         let written = forward_trait_method(self.of, method, signature.clone(), forwarded, renaming);
         // A method the block lists in `forward(..)` is asked for by its
-        // name there, so what stops it is said on that name. The trait's
-        // own tokens may be another crate's, which no sentence can point
-        // into, and the sentence would land on the block's header without
-        // saying which method it means.
+        // name there, so what stops the method as a whole is said on that
+        // name. The trait's own tokens may be another crate's, which no
+        // sentence can point into, and the sentence would land on the
+        // block's header. What stops it at one target is an arm's and
+        // stays where it is written, on the payload, or for a trait object
+        // on the trait's method, by name.
         let entry = match forwarded {
             Some(_) => None,
             None => self
@@ -496,6 +501,7 @@ impl<'a> ItemWriter<'a> {
     /// Only a signature the substitution cannot write is an error of the impl.
     fn rejected_method(&mut self, method: Method, error: Error) -> Result<TokenStream2> {
         let mut signature = method.function.sig.clone();
+        self.substitution.within(method.ident());
         self.substitution.distinguish(&mut signature);
         self.substitution.visit_signature_mut(&mut signature);
         self.substitution.check()?;

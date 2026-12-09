@@ -12,10 +12,13 @@ whichever = { path = "../.." }
 # method to `Ledger`, which `smoke/forward/check.py` turns on to see a block
 # that does not account for it fail. `pinned` adds `Account`, whose provided
 # `settle` takes a receiver no arm is written for, which `check.py` turns on
-# to see that method's one sentence across the crate boundary.
+# to see that method's one sentence across the crate boundary. `merged`
+# adds `Merge`, whose required `merge` takes an argument that mentions
+# `Self` where no arm can match it, for the same check of a required method.
 [features]
 default = ["extra"]
 extra = []
 more = []
 audit = []
 pinned = []
+merged = []

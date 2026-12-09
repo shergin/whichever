@@ -384,12 +384,12 @@ impl Limit {
             ),
             Limit::OpaqueReturn => entry(
                 "opaque-return",
-                "is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one",
+                "`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one",
                 "rpitit",
             ),
             Limit::SelfInReturn => entry(
                 "self-in-return",
-                "mentions `Self` where `whichever` cannot wrap the payload's result back into",
+                "`, which mentions `Self` where `whichever` cannot wrap the payload's result back into",
                 "self_in_a_tuple_under_option",
             ),
             Limit::DerefSelfReturn => entry(

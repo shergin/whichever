@@ -1,4 +1,4 @@
-error: macro invocations inside the trait are not supported
+error: `Shape` invokes `more!` among its items, and a macro invocation inside the trait is not read, so what it declares cannot be forwarded; write the items out in the trait
   --> tests/ui/macro_in_trait.rs:10:5
    |
 10 |     more!();

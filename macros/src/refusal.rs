@@ -81,14 +81,17 @@ impl WayOut {
     }
 
     /// The way out a sentence about a signature no arm can be written for
-    /// offers: a trait's method is written in a partial impl block, which
-    /// the sentence may be read far from, and an inherent method's own way
-    /// is the method's.
-    pub(crate) fn in_a_block(self) -> &'static str {
-        if self.on_trait && !self.has_body {
-            return "write the method in a `#[whichever::dispatch] impl` block";
+    /// offers: a trait's method is written in a partial impl block, named
+    /// by its header, since the sentence may be read on another crate's
+    /// attribute, far from any block. A method with a body has the body's
+    /// way, and an inherent method, which has no block, the method's.
+    pub(crate) fn in_a_block(self, block: Option<&str>) -> String {
+        match block {
+            Some(header) if !self.has_body => {
+                format!("write the method in a `#[whichever::dispatch] {header}` block")
+            }
+            _ => String::from(self.of_method()),
         }
-        self.of_method()
     }
 
     /// What the method's path offers one that cannot be forwarded.
@@ -222,16 +225,16 @@ impl Refusal<'_> {
                 format!("`{method}` takes {taken}, and the route `{}` of `{ident}` ends in a method call, which may not lend mutably; give the route a mutable borrow takes, `via_mut = ..`, or {}", route.spelled(), way_out.of_variant(ident))
             }
             Refusal::SharedPointerBorrowedMutably(does) => {
-                format!("`{method}` {does}, and `{ident}` dereferences a `{spelled}`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or {}", way_out.of_variant(ident))
+                format!("`{method}` {does}, and `{ident}` dereferences {} `{spelled}`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             Refusal::MovedOutOfPointer(taken) => {
-                format!("`{method}` takes {taken}, and `{ident}` dereferences a `{spelled}`, which a value cannot be moved out of; hold a `Box`, or {}", way_out.of_variant(ident))
+                format!("`{method}` takes {taken}, and `{ident}` dereferences {} `{spelled}`, which a value cannot be moved out of; hold a `Box`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             // A `deref` variant over another pointer has no box to hand
             // over, and boxing the pointer would not make one of what it
             // points at.
             Refusal::NoBoxToHandOver if route.starts_with_deref() => {
-                format!("`{method}` takes `self: Box<Self>`, and `{ident}` dereferences a `{spelled}`, which is no `Box` to hand over; hold a `Box`, or {}", way_out.of_variant(ident))
+                format!("`{method}` takes `self: Box<Self>`, and `{ident}` dereferences {} `{spelled}`, which is no `Box` to hand over; hold a `Box`, or {}", spelling::article(&spelled), way_out.of_variant(ident))
             }
             Refusal::NoBoxToHandOver => {
                 // A payload that already is a `Box` only lacks `deref`.
@@ -396,15 +399,21 @@ mod tests {
 
     #[test]
     fn a_signature_no_arm_is_written_for_is_written_in_a_block_or_by_the_methods_way() {
+        let block = Some("impl Shape for Any");
         assert_eq!(
-            way_out(true, false).in_a_block(),
-            "write the method in a `#[whichever::dispatch] impl` block",
+            way_out(true, false).in_a_block(block),
+            "write the method in a `#[whichever::dispatch] impl Shape for Any` block",
             "a trait's method is written where the impl is, not by hand in full"
         );
-        assert_eq!(way_out(false, false).in_a_block(), "give it a body");
+        assert_eq!(
+            way_out(true, false).in_a_block(None),
+            "implement the method by hand",
+            "without a block to name, the method's own way is offered"
+        );
+        assert_eq!(way_out(false, false).in_a_block(None), "give it a body");
         for on_trait in [true, false] {
             assert_eq!(
-                way_out(on_trait, true).in_a_block(),
+                way_out(on_trait, true).in_a_block(block.filter(|_| on_trait)),
                 "drop its `#[dispatch(..)]`, and the body handles every variant"
             );
             let own_arms = WayOut {
@@ -412,7 +421,7 @@ mod tests {
                 ..way_out(on_trait, true)
             };
             assert_eq!(
-                own_arms.in_a_block(),
+                own_arms.in_a_block(block.filter(|_| on_trait)),
                 "drop its `#[dispatch(*)]` and write every variant's arm in the body"
             );
             let on_a_struct = WayOut {
@@ -420,10 +429,51 @@ mod tests {
                 ..way_out(on_trait, true)
             };
             assert_eq!(
-                on_a_struct.in_a_block(),
+                on_a_struct.in_a_block(block.filter(|_| on_trait)),
                 "drop its `#[dispatch(..)]`, and the body handles the call itself"
             );
         }
+    }
+
+    #[test]
+    fn a_pointer_is_named_with_its_article() {
+        let shapes = || -> crate::subject::Subject {
+            parse_quote! {
+                enum Any {
+                    #[dispatch(deref)]
+                    Counted(Rc<Circle>),
+                    #[dispatch(deref)]
+                    Atomic(Arc<Circle>),
+                    #[dispatch(deref)]
+                    Borrowed(&'static Circle),
+                }
+            }
+        };
+        assert_eq!(
+            sentence(
+                shapes(),
+                "Counted",
+                Refusal::SharedPointerBorrowedMutably(MutableBorrow::Takes(Taken::MutSelf))
+            ),
+            "`spawn` takes `&mut self`, and `Counted` dereferences an `Rc<Circle>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or implement the method by hand",
+            "`Rc` is read letter by letter"
+        );
+        assert_eq!(
+            sentence(
+                shapes(),
+                "Atomic",
+                Refusal::MovedOutOfPointer(Taken::SelfByValue)
+            ),
+            "`spawn` takes `self` by value, and `Atomic` dereferences an `Arc<Circle>`, which a value cannot be moved out of; hold a `Box`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Atomic", Refusal::NoBoxToHandOver),
+            "`spawn` takes `self: Box<Self>`, and `Atomic` dereferences an `Arc<Circle>`, which is no `Box` to hand over; hold a `Box`, or implement the method by hand"
+        );
+        assert_eq!(
+            sentence(shapes(), "Borrowed", Refusal::NoBoxToHandOver),
+            "`spawn` takes `self: Box<Self>`, and `Borrowed` dereferences a `&'static Circle`, which is no `Box` to hand over; hold a `Box`, or implement the method by hand"
+        );
     }
 
     /// The sentence `refusal` gives on `variant` of `subject` for `method`.

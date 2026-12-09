@@ -297,6 +297,24 @@ impl Account for Book {
     }
 }
 
+/// There under `merged`: a trait whose required method takes an argument
+/// that mentions `Self` where no arm can match it. A block of
+/// `smoke-forward` over it fails to build with one sentence that names the
+/// method, the argument and the block, though the method is this crate's.
+#[cfg(feature = "merged")]
+#[dispatchable]
+pub trait Merge {
+    /// Returns the balance, with the other's when there is one.
+    fn merge(&self, other: Option<&Self>) -> u32;
+}
+
+#[cfg(feature = "merged")]
+impl Merge for Book {
+    fn merge(&self, other: Option<&Self>) -> u32 {
+        self.0 + other.map_or(0, |other| other.0)
+    }
+}
+
 /// An enum with no attribute at all, which `smoke-enums` restates and
 /// forwards a trait of its own over.
 pub enum Either<L, R> {

@@ -2083,6 +2083,59 @@ redrawn. Seven mutants are new, each killed by its witnesses:
 A method under either receiver that was one sentence now forwards where
 its holder says `clone`, and nothing that compiled stops compiling.
 
+### Stage 40: a signature's sentence names its method
+
+Status: landed on 2026-12-08, unreleased, on the branch
+`arc-self-receivers`, for the last line of #62, which asked that the
+other sentences about a trait method's signature be checked across
+crates. A sentence about a signature is written on the signature's own
+tokens, and where the trait is another crate's those resolve to the
+attribute that names the trait or to a block's header, so a sentence that
+did not name its method said nothing of which one it meant. A probe of
+two crates over every sentence a signature can draw found five: a
+return-position `impl Trait`, a `Self` the arms cannot wrap back, in both
+its forms, a `Self` nested in an argument, a projection through a
+parameter with two bounds, and a macro invoked among the trait's items.
+`ReturnSite` carries the method's name and, for a trait's method, the
+header of the block it is written in (`method`, `block`), and
+`classify_return` and `self_limit` open with the method and the return
+type as declared. `argument_kind` returns nothing for a type that
+mentions `Self` where no arm can match it, and `MethodPlan::read`, which
+holds the name, writes the sentence with the argument as written and the
+way out of `way_out_of_a_signature`: the trait's default for a provided
+method without a body, the block named by its header for a required one
+(`WayOut::in_a_block`), and the body's way for a marked method that has
+one, also where the trait gives it a default. The receiver's sentence of
+stage 39 takes the same way out, so a required method's names the block
+where it read "a `#[whichever::dispatch] impl` block".
+`Substitution::within` names the item whose signature is visited next,
+and the projection's sentence opens with it, a method, a type or a const.
+The macro's sentence names the trait and the macro's path. The three
+older sentences of `Refusal` about a dereferenced pointer take
+`spelling::article`, "an `Rc<..>`". Unit tests in `shape.rs`,
+`forwarding.rs`, `refusal.rs` and `substitution.rs` pin the wording and
+the ways out. Four compile-fail cases are new:
+`nested_self_argument_on_a_provided_method`,
+`block_nested_self_argument_on_a_mark_with_a_body`,
+`block_unsupported_receiver_on_a_mark_with_a_body` and
+`projection_with_two_bounds_in_a_const`. 27 snapshots changed, each in
+the wording alone: five for `impl Trait`, eight for `Self` in a return
+type, one each for the nested argument, the projection, the macro and the
+receiver's way out, and ten for the article. No golden moved.
+`smoke/forward`'s `check.py` holds the nested argument's sentence across
+crates, under the new feature `merged` of `smoke/traits` and
+`smoke/forward`, and the header in the way out of the receiver's.
+In the conformance matrix the model's wording follows: the receiver's
+way out names the block by its header, the default is offered to a
+provided method only where it has no body in a block, the sentences
+about a dereferenced pointer take the article, and the needles of
+`impl Trait` and of `Self` in a return type open at the method's name;
+the nested argument, the projection and the macro are not in the model.
+It agrees on 82126 cells, with `census.txt` and `known.tsv` as they were
+and no mutant new, the change being the wording's.
+No limit moved: what was one sentence is one sentence, and nothing that
+compiled stops compiling.
+
 ## 5. Invariants every stage keeps
 
 - The generated impl is the one a careful hand writes: a `match`, one fully

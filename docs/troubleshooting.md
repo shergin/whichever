@@ -726,8 +726,13 @@ type's function, or give the method a body.
 ### "a return-position `impl Trait` is not forwarded by a `match`"
 
 ```text
-error: a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
+error: `external_dims_iter` returns `impl Iterator<Item = usize>`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
 ```
+
+The error begins with the method and its return type. When the trait is
+in another crate, the error cannot point at the method, which is written
+there, and lands on your attribute instead, so the name is how you find
+it. Before this version, it began "a return-position `impl Trait`".
 
 **What it means.** A `match` must return one type, and each payload's
 `impl Trait` is usually a different hidden type. Where the variants do
@@ -756,9 +761,12 @@ error: `pinned` takes `self: Pin<Box<Self>>`, a receiver that is not forwarded; 
 ```
 
 That is the error for a provided method, one with a default body. For a
-required method, the end reads "write the method in a
-`#[whichever::dispatch] impl` block". For an inherent method, it names
-the method's own way out, such as its body.
+required method, the end names the block to write by its header, "write
+the method in a `#[whichever::dispatch] impl Service for Wrapper`
+block". For a marked method with a body in a partial impl block, the
+end is "drop its `#[dispatch(..)]`, and the body handles every
+variant", even where the trait gives the method a default. For an
+inherent method, it names the method's own way out, such as its body.
 
 Before this version, the error read "this receiver type is not
 supported; a receiver is ..", and did not name the method. When
@@ -1171,8 +1179,15 @@ See [Account for every method with `forward(..)`][partial-impl-blocks-forward].
 ### Other errors on a trait method
 
 The other one-sentence errors on a method, about `Self` in a return
-type, routes, `deref` variants and the arms the enum handles itself, are
-each in [Limits][limits], grouped by topic, with the fix.
+type or nested in an argument, a projection through a parameter with
+several bounds, routes, `deref` variants and the arms the enum handles
+itself, are each in [Limits][limits], grouped by topic, with the fix.
+Each begins with the method it is about, such as "`merge` takes
+`other: Option<&Self>`" or "`encode` names `F::Value`", because when the
+trait is in another crate the error lands on your attribute or a partial
+impl block's header, not on the method. One that tells you to write the
+method in a partial impl block names the block by its header, such as
+`impl Merge for Kind`.
 
 ## Conversions
 
@@ -1313,6 +1328,22 @@ Forwarding them would serialise the enum under its payload's tag.
 **The fix.** Put `#[whichever::dispatchable]` above `#[typetag::serde]`,
 and `#[typetag::serde(name = "..")]` on the enum's
 [partial impl block][partial-impl-blocks].
+
+### "invokes `more!` among its items"
+
+```text
+error: `Shape` invokes `more!` among its items, and a macro invocation inside the trait is not read, so what it declares cannot be forwarded; write the items out in the trait
+```
+
+**What it means.** The [carrier macro][glossary-carrier-macro] holds the
+trait's items as they are written, and the items the macro would write
+are not among them. So the attribute cannot see them, and cannot
+forward them. The error names the trait and the macro, because when the
+trait is in another crate it lands on your attribute instead. Before
+this version, it read "macro invocations inside the trait are not
+supported".
+
+**The fix.** Write the items out in the trait. See [the limits][limits].
 
 ### "the name `__whichever_Shape_...` is defined multiple times"
 

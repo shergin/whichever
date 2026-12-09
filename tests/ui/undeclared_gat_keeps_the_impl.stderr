@@ -11,7 +11,7 @@ error: `Item` is a generic associated type, which only the enum can declare; wri
    |
    = note: this error originates in the macro `Lend` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error: `bump` takes `&mut self`, and `Shared` dereferences a `Rc<A>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or implement the method by hand
+error: `bump` takes `&mut self`, and `Shared` dereferences an `Rc<A>`, which cannot be borrowed mutably; hold a `Box` or a `&mut`, or implement the method by hand
   --> tests/ui/undeclared_gat_keeps_the_impl.rs:38:12
    |
 38 |     Shared(Rc<A>),

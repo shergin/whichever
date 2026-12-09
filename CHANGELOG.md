@@ -67,15 +67,49 @@ changes are expected and listed without apology.
   `self: Arc<Self>` over a pointer marked `clone`; leave it to the
   trait's default with `#[dispatch(default)] fn pinned(..);` in a
   `#[whichever::dispatch] impl Service for Wrapper` block, or write it
-  there". A required method's ends "write the method in a
-  `#[whichever::dispatch] impl` block", and an inherent method's names
-  its own way out. It used to read "this receiver type is not supported;
+  there". A required method's ends with the block to write, named by
+  its header, "write the method in a `#[whichever::dispatch] impl
+  Service for Wrapper` block", and an inherent method's names its own
+  way out. It used to read "this receiver type is not supported;
   a receiver is ..", which said nothing of which method it meant where
   the trait is another crate's and the error lands on the block's header
   (#62). The unknown-option errors of a variant, a field and a variant's
   field now name `clone` after `deref` in their lists of options.
   Four snapshots are new and two changed, `variant_option` and
   `trait_named_on_a_variants_field`, whose lists name `clone`.
+- The errors about a method's signature that did not say which method
+  they meant now name it, since where the trait is another crate's the
+  error lands on the `#[whichever::dispatch(..)]` attribute or a partial
+  impl block's header and nothing else says. A return-position
+  `impl Trait` begins "`items` returns `impl Iterator<Item = u32> + '_`,
+  and a return-position `impl Trait` is not forwarded by a `match`". A
+  `Self` in a return type that cannot be wrapped back begins "`rebuild`
+  returns `Fallible<Self>`, which mentions `Self` where `whichever`
+  cannot wrap the payload's result back into `Kind`". A `Self` nested in
+  an argument reads "`merge` takes `other: Option<&Self>`, which
+  mentions `Self` where no arm can match it: only `Self`, `&Self` and
+  `&mut Self` arguments are forwarded; write the method in a
+  `#[whichever::dispatch] impl Merge for Kind` block", and offers a
+  provided method the trait's default, where it used to name no way out.
+  A projection through a parameter with two bounds names the method,
+  type or const that uses it: "`encode` names `F::Value`, which cannot
+  be written with `Json` for `F`: `F` has no single bound to say which
+  trait `Value` belongs to; write `<F as Trait>::Value` in the trait".
+  A macro invoked among the trait's items names the trait and the macro:
+  "`Shape` invokes `more!` among its items, and a macro invocation
+  inside the trait is not read, so what it declares cannot be forwarded;
+  write the items out in the trait", where it read "macro invocations
+  inside the trait are not supported". An error that tells you to write
+  a method in a partial impl block names the block by its header, and a
+  marked method with a body there is told to drop its mark, so that the
+  body handles every variant, also where the trait gives the method a
+  default. Three errors about a dereferenced pointer now say "an" before
+  a spelling that starts with a vowel or with `Rc`, "dereferences an
+  `Rc<Leaf>`" or "an `Arc<Leaf>`", where they read "a `Rc<..>`" and
+  "a `Arc<..>`". The limits themselves are unchanged. `docs/limits.md`,
+  `docs/troubleshooting.md`, `docs/partial-impl-blocks.md`,
+  `docs/tutorial.md` and the crate docs say so. Four snapshots are new
+  and 27 changed.
 - A partial impl block's attribute now takes `forward(name, ..)`, the
   methods the block forwards as they are (#49). Without it, a method the
   block does not hold is forwarded, a method the trait gains later

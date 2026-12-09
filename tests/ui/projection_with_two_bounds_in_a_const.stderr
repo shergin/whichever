@@ -1,0 +1,10 @@
+error: `EMPTY` names `F::Value`, which cannot be written with `Json` for `F`: `F` has no single bound to say which trait `Value` belongs to; write `<F as Trait>::Value` in the trait
+  --> tests/ui/projection_with_two_bounds_in_a_const.rs:17:25
+   |
+17 |     const EMPTY: Option<F::Value>;
+   |                         ^^^^^^^^
+...
+30 | #[whichever::dispatch(Encoder<Json>)]
+   |                       ------- in this macro invocation
+   |
+   = note: this error originates in the macro `Encoder` (in Nightly builds, run with -Z macro-backtrace for more info)

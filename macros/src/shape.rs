@@ -10,6 +10,7 @@ use syn::{
 
 use crate::options::TraitOptions;
 use crate::refusal::WayOut;
+use crate::spelling;
 
 /// Returns the identifier of a bare single-segment path type without
 /// arguments, such as a type parameter or a primitive.
@@ -295,6 +296,11 @@ pub(crate) fn future_output(ty: &Type) -> Option<(Option<&Type>, FutureShape)> {
 
 /// What the classification of a return type depends on besides the type.
 pub(crate) struct ReturnSite<'a> {
+    /// The method's name, which a sentence about its signature names: the
+    /// signature's own tokens may be another crate's, where the sentence
+    /// lands on the block's header and nothing else says which method it
+    /// means.
+    pub(crate) method: &'a Ident,
     /// The subject's name, for the message about a `Self` that cannot be
     /// wrapped back into it.
     pub(crate) subject: &'a Ident,
@@ -309,6 +315,10 @@ pub(crate) struct ReturnSite<'a> {
     /// name and the partial impl block that says so, spelled out. A
     /// required method has none, and neither has an inherent method.
     pub(crate) default: Option<(&'a Ident, &'a str)>,
+    /// The partial impl block a trait's method is written in, spelled out,
+    /// which a sentence about a signature no arm is written for names. An
+    /// inherent method has none.
+    pub(crate) block: Option<&'a str>,
 }
 
 /// Classifies what the arms of a method must do with the payload's result,
@@ -334,6 +344,7 @@ pub(crate) fn classify_return(
     let ReturnType::Type(_, ty) = output else {
         return Ok((Conversion::Keep, None));
     };
+    let declared = ty;
     let (ty, future) = match future_output(ty) {
         Some((Some(output), shape)) => (output, Some(shape)),
         // A future without an `Output` has nothing to convert; an opaque
@@ -361,7 +372,7 @@ pub(crate) fn classify_return(
     if let Some(opaque) = first_impl_trait(ty) {
         return Err(Error::new_spanned(
             opaque,
-            format!("a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or {} where every variant reaches one type", site.way_out.of_method()),
+            format!("`{}` returns `{}`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or {} where every variant reaches one type", site.method, spelling::spelled(declared), site.way_out.of_method()),
         ));
     }
     let conversion = return_model(ty, options, site)?;
@@ -538,15 +549,17 @@ fn ungrouped(mut ty: &Type) -> &Type {
 /// to: the payload's `Buffered<Payload>` is not the subject's.
 fn self_limit(whole: &Type, site: &ReturnSite) -> Error {
     let ReturnSite {
+        method,
         subject,
         way_out,
         default,
         ..
     } = site;
     let by_hand = way_out.of_method();
+    let returned = spelling::spelled(whole);
     let message = match default {
-        Some((method, block_header)) => format!("this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; leave the method to the trait's default with `#[dispatch(default)] fn {method}(..);` in a `#[whichever::dispatch] {block_header}` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
-        None => format!("this return type mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
+        Some((_, block_header)) => format!("`{method}` returns `{returned}`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; leave it to the trait's default with `#[dispatch(default)] fn {method}(..);` in a `#[whichever::dispatch] {block_header}` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
+        None => format!("`{method}` returns `{returned}`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `{subject}`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or {by_hand}"),
     };
     Error::new_spanned(whole, message)
 }
@@ -836,14 +849,19 @@ pub(crate) fn takes_self_argument(signature: &Signature) -> bool {
         FnArg::Typed(pat_type) => {
             matches!(
                 argument_kind(&pat_type.ty),
-                Ok(ArgumentKind::SameVariant(_))
+                Some(ArgumentKind::SameVariant(_))
             )
         }
         FnArg::Receiver(_) => false,
     })
 }
 
-pub(crate) fn argument_kind(ty: &Type) -> Result<ArgumentKind> {
+/// Reads an argument's type: `Self`, `&Self` or `&mut Self`, which the
+/// `match` looks at beside the receiver, or a type that does not mention
+/// `Self`, which is passed on as it is. `None` is a type that mentions
+/// `Self` anywhere else, which no arm can match; the caller holds the
+/// method's name and says so.
+pub(crate) fn argument_kind(ty: &Type) -> Option<ArgumentKind> {
     let (inner, access) = match ty {
         Type::Reference(reference) if reference.mutability.is_some() => {
             (&*reference.elem, Access::Exclusive)
@@ -852,15 +870,12 @@ pub(crate) fn argument_kind(ty: &Type) -> Result<ArgumentKind> {
         other => (other, Access::Owned),
     };
     if is_self(inner) {
-        return Ok(ArgumentKind::SameVariant(access));
+        return Some(ArgumentKind::SameVariant(access));
     }
     if mentions_self(ty) {
-        return Err(Error::new_spanned(
-            ty,
-            "only `Self`, `&Self` and `&mut Self` arguments can be forwarded; this type mentions `Self` elsewhere",
-        ));
+        return None;
     }
-    Ok(ArgumentKind::Plain)
+    Some(ArgumentKind::Plain)
 }
 
 #[cfg(test)]
@@ -871,9 +886,11 @@ mod tests {
     use super::*;
     use crate::words::Words;
 
-    /// The site of a trait method on `Kind`, an enum, or on a struct.
-    fn site(subject: &Ident, one_target: bool) -> ReturnSite<'_> {
+    /// The site of a trait's required `method` on `subject`, an enum, or
+    /// on a struct.
+    fn site<'a>(method: &'a Ident, subject: &'a Ident, one_target: bool) -> ReturnSite<'a> {
         ReturnSite {
+            method,
             subject,
             one_target,
             way_out: WayOut {
@@ -883,6 +900,7 @@ mod tests {
                 words: Words::Enum,
             },
             default: None,
+            block: None,
         }
     }
 
@@ -890,8 +908,13 @@ mod tests {
         Ident::new("Kind", proc_macro2::Span::call_site())
     }
 
+    /// The method the sentences about a return type name.
+    fn buffered() -> Ident {
+        Ident::new("buffered", proc_macro2::Span::call_site())
+    }
+
     fn model(ty: Type, options: Option<&TraitOptions>) -> Result<Conversion> {
-        return_model(&ty, options, &site(&kind(), false))
+        return_model(&ty, options, &site(&buffered(), &kind(), false))
     }
 
     /// A options fixing the associated type `name` on the enum.
@@ -1118,27 +1141,28 @@ mod tests {
     fn self_arguments_are_told_from_the_rest() {
         assert!(matches!(
             argument_kind(&parse_quote!(&Self)),
-            Ok(ArgumentKind::SameVariant(Access::Shared))
+            Some(ArgumentKind::SameVariant(Access::Shared))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(&mut Self)),
-            Ok(ArgumentKind::SameVariant(Access::Exclusive))
+            Some(ArgumentKind::SameVariant(Access::Exclusive))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(Self)),
-            Ok(ArgumentKind::SameVariant(Access::Owned))
+            Some(ArgumentKind::SameVariant(Access::Owned))
         ));
         assert!(matches!(
             argument_kind(&parse_quote!(u32)),
-            Ok(ArgumentKind::Plain)
+            Some(ArgumentKind::Plain)
         ));
-        assert!(argument_kind(&parse_quote!(Option<&Self>)).is_err());
+        assert!(argument_kind(&parse_quote!(Option<&Self>)).is_none());
     }
 
     #[test]
     fn futures_are_awaited_and_other_opaque_returns_are_limits() {
         let kind = kind();
-        let returns = |output: ReturnType| classify_return(&output, None, &site(&kind, false));
+        let returns =
+            |output: ReturnType| classify_return(&output, None, &site(&buffered(), &kind, false));
         let (model, future) = returns(parse_quote!(-> impl Future<Output = Self> + Send)).unwrap();
         assert!(matches!(future, Some(FutureShape::Opaque)));
         assert_eq!(model, Conversion::Rewrap);
@@ -1159,7 +1183,7 @@ mod tests {
         let kind = kind();
         let options = overriding("Error");
         let returns = |output: ReturnType| {
-            classify_return(&output, Some(&options), &site(&kind, false)).unwrap()
+            classify_return(&output, Some(&options), &site(&buffered(), &kind, false)).unwrap()
         };
         let (model, future) = returns(parse_quote!(
             -> ::core::pin::Pin<Box<dyn ::core::future::Future<Output = u32> + Send + 'async_trait>>
@@ -1190,8 +1214,9 @@ mod tests {
     #[test]
     fn one_target_forwards_an_opaque_return_as_it_is() {
         let kind = kind();
-        let returns =
-            |output: ReturnType| classify_return(&output, None, &site(&kind, true)).unwrap();
+        let returns = |output: ReturnType| {
+            classify_return(&output, None, &site(&buffered(), &kind, true)).unwrap()
+        };
         let (model, future) = returns(parse_quote!(-> impl Iterator<Item = u32>));
         assert!(model == Conversion::Keep && future.is_none());
         let (model, future) = returns(parse_quote!(-> impl Future<Output = u32> + Send));
@@ -1222,28 +1247,66 @@ mod tests {
     #[test]
     fn the_self_limit_offers_a_provided_method_the_default() {
         let kind = kind();
-        let method = Ident::new("buffered", proc_macro2::Span::call_site());
+        let method = buffered();
         let output: Type = parse_quote!(Buffered<Self>);
         let provided = ReturnSite {
             default: Some((&method, "impl Source for Kind")),
-            ..site(&kind, false)
+            block: Some("impl Source for Kind"),
+            ..site(&method, &kind, false)
         };
-        let error = return_model(&output, None, &provided)
+        assert_eq!(
+            return_model(&output, None, &provided)
+                .unwrap_err()
+                .to_string(),
+            "`buffered` returns `Buffered<Self>`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; leave it to the trait's default with `#[dispatch(default)] fn buffered(..);` in a `#[whichever::dispatch] impl Source for Kind` block, return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand"
+        );
+        assert_eq!(
+            return_model(&output, None, &site(&method, &kind, false))
+                .unwrap_err()
+                .to_string(),
+            "`buffered` returns `Buffered<Self>`, which mentions `Self` where `whichever` cannot wrap the payload's result back into `Kind`; return `Self`, `Option<Self>`, `Result<Self, E>` or a tuple of those, spelled with those names, or implement the method by hand",
+            "a required method is offered no default"
+        );
+    }
+
+    #[test]
+    fn the_self_limit_names_the_whole_return_type() {
+        let error = model(parse_quote!(Option<(Self, Vec<Self>)>), None)
             .unwrap_err()
             .to_string();
         assert!(
-            error.contains("`#[dispatch(default)] fn buffered(..);`"),
+            error.starts_with(
+                "`buffered` returns `Option<(Self, Vec<Self>)>`, which mentions `Self`"
+            ),
             "{error}"
         );
-        assert!(
-            error.contains("`#[whichever::dispatch] impl Source for Kind` block"),
-            "{error}"
+    }
+
+    #[test]
+    fn an_opaque_return_type_is_named_with_its_method_and_declared_type() {
+        let kind = kind();
+        let method = buffered();
+        let refused =
+            |output: ReturnType| match classify_return(&output, None, &site(&method, &kind, false))
+            {
+                Ok(_) => panic!("expected an error"),
+                Err(error) => error.to_string(),
+            };
+        let rest = "and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type";
+        assert_eq!(
+            refused(parse_quote!(-> impl Iterator<Item = u32>)),
+            format!("`buffered` returns `impl Iterator<Item = u32>`, {rest}")
         );
-        let error = return_model(&output, None, &site(&kind, false))
-            .unwrap_err()
-            .to_string();
-        assert!(!error.contains("#[dispatch(default)]"), "{error}");
-        assert!(!error.contains("impl Source for Kind"), "{error}");
+        assert_eq!(
+            refused(parse_quote!(-> Result<impl Iterator<Item = u32>, E>)),
+            format!("`buffered` returns `Result<impl Iterator<Item = u32>, E>`, {rest}"),
+            "the type is named as declared, not the opaque part alone"
+        );
+        assert_eq!(
+            refused(parse_quote!(-> impl Future<Output = impl Iterator<Item = u32>>)),
+            format!("`buffered` returns `impl Future<Output = impl Iterator<Item = u32>>`, {rest}"),
+            "a future is named whole, not by its output"
+        );
     }
 
     /// The way a place is handed over under `lift`, spelled `"&"`, `"&mut"`,

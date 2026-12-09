@@ -513,10 +513,11 @@ pub trait Edges {
 ```
 
 A `match` must return one type, and each variant would return its own
-hidden type. The error, on the return type:
+hidden type. The error, on the return type, names the method and what
+it returns:
 
 ```text
-error: a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
+error: `edges` returns `impl Iterator<Item = u32>`, and a return-position `impl Trait` is not forwarded by a `match`: the arms of a `match` must return one type, and the attribute cannot tell that the variants' opaque types are one; return a concrete type or a boxed trait object, or `impl Future<Output = T>`, which is awaited like an `async fn`, or implement the method by hand where every variant reaches one type
 ```
 
 Follow its advice and return a concrete type:

@@ -2100,7 +2100,9 @@
 //!   `self: &Arc<Self>`. The error names the method, its receiver and the
 //!   way out, since the receiver may be written in another crate: leave a
 //!   provided method to the trait's default with `#[dispatch(default)]` in
-//!   a partial impl block, or write the method there.
+//!   a partial impl block, or write the method there. For a required
+//!   method, it names that block by its header, such as
+//!   `impl Service for Wrapper`.
 //! - **On an enum, a method without a receiver needs a default body or an
 //!   implementation of your own.** It has no value to match on. A struct
 //!   forwards it to its field's type, except where the method takes a
@@ -2116,7 +2118,15 @@
 //!   `fn buffered(self) -> Buffered<Self>`. The payload's
 //!   `Buffered<Payload>` is not the enum's. If the method is provided, leave
 //!   it to the trait's default with `#[dispatch(default)]` in a partial impl
-//!   block; the default then wraps the enum.
+//!   block; the default then wraps the enum. The error begins with the
+//!   method and its return type, "`buffered` returns `Buffered<Self>`", so
+//!   you can find the method when the error lands on your attribute.
+//! - **A `Self` argument nested in another type, such as
+//!   `other: Option<&Self>`, cannot be forwarded.** Only a plain `Self`,
+//!   `&Self` or `&mut Self` can be matched beside `self`. Write the method
+//!   in a partial impl block, or leave a provided method to the trait's
+//!   default there. The error names the method, the argument and the
+//!   block, such as `impl Merge for Kind`.
 //! - **A dispatch struct whose one field is named cannot forward a method
 //!   returning `Option<Self>` or `Result<Self, E>`.** The value is rebuilt
 //!   with a path, and no path builds such a struct. Make it a tuple struct;
@@ -2132,7 +2142,9 @@
 //!   variant reaches a target of one type. `impl Future<Output = T>` is the
 //!   exception; it is awaited like an `async fn`. Otherwise, return a
 //!   concrete type or a boxed trait object, or write the method in a
-//!   partial impl block. A struct forwards any `impl Trait`. A provided
+//!   partial impl block. The error begins with the method and its return
+//!   type, "`edges` returns `impl Iterator<Item = u32>`". A struct forwards
+//!   any `impl Trait`. A provided
 //!   method with a `Self` argument may be left to the trait's default with
 //!   `#[dispatch(default)]` there, instead of a `mismatch`.
 //!
@@ -2182,7 +2194,8 @@
 //! - **A projection through a trait parameter with several bounds,
 //!   `F::Value` with `F: Format + Clone`, cannot be qualified at the
 //!   enum.** No single bound says which trait `Value` belongs to. The trait
-//!   writes `<F as Format>::Value`.
+//!   writes `<F as Format>::Value`. The error names the item that uses the
+//!   projection, "`encode` names `F::Value`".
 //!
 //! ### Partial impl blocks
 //!
@@ -2299,6 +2312,11 @@
 //!   predicates.** The carrier macro is written once per combination of
 //!   them, so you get the error on the fifth. Combine the predicates, or
 //!   move the items under the fifth to a trait of their own.
+//! - **A macro invocation inside a `#[dispatchable]` trait is not read.**
+//!   The carrier macro holds the trait's items as they are written, so
+//!   what the macro declares cannot be forwarded. The error names the trait
+//!   and the macro, "`Shape` invokes `more!` among its items". Write the
+//!   items out in the trait.
 //! - **One `macro_rules!` may emit a `#[dispatchable]` trait in several
 //!   modules only when at least one token of the trait comes from the
 //!   invocation**, such as its name or a method's name. A trait written out

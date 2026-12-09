@@ -397,10 +397,13 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
             push(Some(format!(
                 "{method} takes `{spelling}`, a receiver that is not forwarded"
             )));
+            // A marked method with a body of its own in a block is offered
+            // the body's way out, the trait's default or not, and a
+            // required method the block by its header.
             let provided = cell.qual.descriptor().provided && !cell.decl.descriptor().restated;
             let path = cell.path_descriptor();
             let has_body = matches!(path.form, PathForm::First | PathForm::Arms);
-            if provided && path.site != PathSite::Inherent {
+            if provided && !has_body && path.site != PathSite::Inherent {
                 push(Some(format!(
                     "leave it to the trait's default with `#[dispatch(default)] fn {}(..);` in a {}",
                     method.trim_matches('`'),
@@ -408,9 +411,11 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
                 )));
                 push(Some(String::from("block, or write it there")));
             } else if path.site != PathSite::Inherent && !has_body {
-                push(Some(String::from(
-                    "write the method in a `#[whichever::dispatch] impl` block",
+                push(Some(format!(
+                    "write the method in a {}",
+                    block_header(cell)
                 )));
+                push(Some(String::from("` block")));
             } else {
                 push(tail(cell, None));
             }
@@ -514,11 +519,15 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
         }
         // "Where every variant does reach one type, write the method in a
         // partial impl block" (limits.md).
-        Limit::OpaqueReturn => push(Some(String::from("where every variant reaches one type"))),
+        Limit::OpaqueReturn => {
+            push(Some(format!("{method} returns `")));
+            push(Some(String::from("where every variant reaches one type")));
+        }
         // A provided method is offered the trait's default in a partial
         // impl block (limits.md); an inherent method has no trait default
         // to offer, and a restatement's methods count as required.
         Limit::SelfInReturn => {
+            push(Some(format!("{method} returns `")));
             push(Some(String::from("back into `E`")));
             let provided = cell.qual.descriptor().provided && !cell.decl.descriptor().restated;
             let inherent = cell.path_descriptor().site == PathSite::Inherent;
@@ -592,7 +601,9 @@ fn names(cell: &Cell, limit: Limit, slot: Option<Slot>) -> Vec<Fragment> {
             push(
                 variant
                     .zip(stored)
-                    .map(|(variant, stored)| format!("{variant} dereferences a `{stored}`")),
+                    .map(|(variant, stored)| {
+                        format!("{variant} dereferences {} `{stored}`", article(&stored))
+                    }),
             );
         }
         Limit::MethodRouteOnMutSelf => {
