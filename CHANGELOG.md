@@ -14,6 +14,19 @@ changes are expected and listed without apology.
   method marked `#[dispatch(*)]` may take such a receiver, and
   `docs/restatements.md` and the crate docs that `forward(..)` over a
   restatement accounts for the methods the restatement lists.
+- `docs/partial-impl-blocks.md` and the crate docs say how a tool that
+  reads the source, a CI check or a lint, should read a partial impl
+  block: every method of the trait the block does not show is forwarded,
+  or under `forward(..)` named in the list, and only the methods marked
+  `#[dispatch(default)]` are left to the trait, with the exceptions over
+  a restatement, under a `#[cfg]`, and for an enum's provided method
+  without a receiver, which has no variant to forward to and is kept at
+  the trait's default even when `forward(..)` names it. They note that `syn` parses a
+  marked method without a body as `ImplItem::Verbatim`. And they say
+  which checks stay a job for a tool that reads the whole crate, since
+  the build of one impl cannot do them: an inventory of every impl of a
+  trait, and a method kept at the default going stale when the wrapped
+  type starts to override it.
 
 ## 0.10.0 - 2026-12-09
 
