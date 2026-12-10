@@ -12,8 +12,11 @@ use crate::shape::takes_self_argument;
 use crate::signatures::carried_attributes;
 
 /// The most distinct `#[cfg]` predicates a trait's items may carry: each
-/// doubles the carriers, since one is emitted per combination.
-const MOST_PREDICATES: usize = 4;
+/// doubles the carriers, since one is emitted per combination. At seven a
+/// trait of a hundred methods adds about a second to each build of its own
+/// crate, and the eighth would double that (the record "A trait's items
+/// may carry seven `cfg` predicates").
+const MOST_PREDICATES: usize = 7;
 
 pub(crate) fn expand_dispatchable(
     item_trait: ItemTrait,

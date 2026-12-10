@@ -5,6 +5,37 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+## 0.10.2 - 2026-12-09
+
+A trait's items may now carry seven distinct `#[cfg]` predicates, up from
+four. A trait at four could not gain one more method under a feature
+without changing the trait itself, since the error's ways out are to
+combine its predicates or to move methods to a trait of their own. Each
+predicate doubles the copies of the carrier macro, and only the trait's
+own crate builds them; a crate that dispatches the trait reads one. The
+error is the same sentence, now on the eighth predicate, and nothing that
+compiled before is read differently.
+
+- `#[whichever::dispatchable]` accepts up to seven distinct `#[cfg]`
+  predicates among a trait's items, where it accepted four, and reports
+  the eighth with the same sentence and the same ways out (#69). The
+  carrier macro is written once per combination of the predicates, so
+  each one doubles the copies the trait's crate builds, on every build of
+  that crate; a crate that dispatches the trait reads the one copy its
+  `cfg` leaves. `tests/ui/too_many_cfg_predicates.rs` holds eight
+  predicates now, and its snapshot reports the eighth; a case in
+  `tests/behaviour/cfg_on_trait_items.rs` gives a trait seven and
+  dispatches it from an enum of two variants.
+- `cfg(test)` counts like any other predicate, because the trait's crate
+  may dispatch the trait in its own tests, and there the carrier macro
+  has to hold the test-only items. `docs/limits.md` and the crate docs now
+  say so, with why the limit exists and where its cost lands.
+- `docs/decisions/a-traits-items-may-carry-seven-cfg-predicates.md`
+  records the choice of seven, with the measurements that set it and the
+  conditions that reopen it. It supersedes the limit of four in
+  `docs/decisions/a-trait-items-cfg-is-decided-in-the-traits-crate.md`,
+  whose rest stands.
+
 ## 0.10.1 - 2026-12-09
 
 A documentation release: the pages you start from now point at what
