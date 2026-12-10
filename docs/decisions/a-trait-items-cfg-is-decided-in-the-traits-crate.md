@@ -1,6 +1,9 @@
 # A trait item's `cfg` is decided in the trait's crate
 
-Status: accepted, 2026-11-05. Serves rule 2 of the [vision](../vision.md),
+Status: accepted, 2026-11-05. Its limit of four predicates was superseded
+on 2026-12-09 by
+[A trait's items may carry seven `cfg` predicates](a-traits-items-may-carry-seven-cfg-predicates.md);
+the rest stands. Serves rule 2 of the [vision](../vision.md),
 nothing between expansions, whose other half is that a build is a function
 of each crate's own source and configuration. Reopen if rustc lets a
 macro-expanded exported macro be named by an absolute path from its own

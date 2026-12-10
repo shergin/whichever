@@ -41,6 +41,8 @@ the planning notes, the note holds the long form and the record names it.
 - [Benchmarks are runtime only](benchmarks-are-runtime-only.md)
 - [The dispatch collection outlasts the predictor](the-dispatch-collection-outlasts-the-predictor.md)
 - [A trait item's `cfg` is decided in the trait's crate](a-trait-items-cfg-is-decided-in-the-traits-crate.md)
+- [A trait's items may carry seven `cfg` predicates](a-traits-items-may-carry-seven-cfg-predicates.md),
+  superseding the one above for the number of predicates
 - [A required method's `#[inline]` is its forwarders'](a-required-methods-inline-is-its-forwarders.md)
 - [The automatic bound is a bare parameter's](the-automatic-bound-is-a-bare-parameters.md)
 - [An arm reaches its target through a route](an-arm-reaches-its-target-through-a-route.md)

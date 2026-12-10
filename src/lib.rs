@@ -2369,10 +2369,16 @@
 //!   The restatement forwards what it lists, and nothing checks the list
 //!   against the trait, so it does not suit a struct that means to forward
 //!   every method.
-//! - **A trait's items carry at most four distinct `#[cfg]`
-//!   predicates.** The carrier macro is written once per combination of
-//!   them, so you get the error on the fifth. Combine the predicates, or
-//!   move the items under the fifth to a trait of their own.
+//! - **A trait's items carry at most seven distinct `#[cfg]`
+//!   predicates**, and you get the error on the eighth. The carrier macro
+//!   is written once per combination of them, so each predicate doubles
+//!   the copies of it that the trait's crate builds, on every build of
+//!   that crate. Only that crate pays: a crate that dispatches the trait
+//!   reads the one copy its `cfg` leaves. Combine the predicates, or move
+//!   the items under the eighth to a trait of their own. `cfg(test)`
+//!   counts like any other predicate, because the trait's crate may
+//!   dispatch the trait in its own tests, and there the carrier macro has
+//!   to hold the test-only items.
 //! - **A macro invocation inside a `#[dispatchable]` trait is not read.**
 //!   The carrier macro holds the trait's items as they are written, so
 //!   what the macro declares cannot be forwarded. The error names the trait
