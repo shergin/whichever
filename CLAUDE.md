@@ -105,6 +105,8 @@ any default.
   `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`,
+  `cargo test -p smoke-enums --features smoke-traits/more`,
+  `python3 smoke/forward/check.py`,
   `cargo test --test expand -- --ignored`,
   `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p whichever -p whichever-macros`,
   `python3 scripts/check_doc_links.py`, which reads what that built,

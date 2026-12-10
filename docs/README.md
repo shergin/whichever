@@ -22,13 +22,20 @@ New to `whichever`? Read these in order:
   variants. [routes.md](routes.md) shows how to forward to a payload
   behind a `Box`, an `Rc` or a reference, how to keep the set open with
   one `Box<dyn Trait>` variant, and how an arm reaches a field of the
-  payload, or what a method returns.
+  payload, or what a method returns. It also covers a method that takes
+  `self: Arc<Self>`, forwarded through a pointer you mark
+  [`clone`](routes.md#hand-the-pointer-on-clone).
 - **What about methods only some variants handle, or the enum handles
   itself?**
   [inherent-methods.md](inherent-methods.md) forwards an inherent method
   to some variants, with a fallback for the rest.
   [partial-impl-blocks.md](partial-impl-blocks.md) lets you write some of
   a trait's methods by hand and forwards the rest.
+- **Should the build stop when a trait gains a method?**
+  [`forward(..)`](partial-impl-blocks.md#account-for-every-method-with-forward)
+  holds a partial impl block to every method of its trait, so a method
+  the trait gains later stops the build until you decide what the block
+  does with it.
 - **Is the trait, the enum or the struct another crate's?**
   [restatements.md](restatements.md) covers traits from `std` and other
   crates, and enums and structs from other crates, each restated once.

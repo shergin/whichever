@@ -35,8 +35,10 @@
 /// [moving-from-enum-dispatch]: https://github.com/shergin/whichever/blob/main/docs/moving-from-enum-dispatch.md
 /// [options]: crate#options
 /// [partial-impl-blocks]: crate#partial-impl-blocks-write-some-methods-yourself
+/// [partial-impl-blocks-forward]: crate#account-for-every-method-with-forward
 /// [restatements]: crate#traits-from-std-and-other-crates
 /// [routes]: crate#reaching-the-target-pointers-fields-and-methods
+/// [routes-clone]: crate#hand-the-pointer-on-clone
 /// [structs]: crate#forwarding-from-a-struct-field
 /// [tour-rs]: https://github.com/shergin/whichever/blob/main/examples/tour.rs
 /// [troubleshooting]: crate::docs::troubleshooting
@@ -57,6 +59,7 @@ pub mod tutorial {}
 /// [partial-impl-blocks-mark]: crate#write-a-method-or-mark-it
 /// [restatements]: crate#traits-from-std-and-other-crates
 /// [routes]: crate#reaching-the-target-pointers-fields-and-methods
+/// [routes-clone]: crate#hand-the-pointer-on-clone
 /// [structs]: crate#forwarding-from-a-struct-field
 /// [tutorial]: crate::docs::tutorial
 /// [what-is-generated]: crate#what-is-generated

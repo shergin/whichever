@@ -85,7 +85,10 @@ about fifteen minutes.
 - **[Some methods written by hand](docs/partial-impl-blocks.md), the rest
   forwarded.** Constructors, methods without a receiver, a method the
   enum handles differently from every payload, or the arms of the few
-  variants it handles itself.
+  variants it handles itself. With
+  [`forward(..)`](docs/partial-impl-blocks.md#account-for-every-method-with-forward),
+  a block is held to every method of its trait, so a method the trait
+  gains later stops the build.
 - **[Generic traits](docs/options.md).** At a concrete instantiation,
   with type, lifetime and const parameters.
 - **[`Box<T>`, `Rc<T>` and `&T` payloads](docs/routes.md).** Treated

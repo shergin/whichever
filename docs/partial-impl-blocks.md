@@ -739,6 +739,62 @@ the other way to be stopped. It stops `cargo clippy`, not the build, and
 only for a new provided method: a new required method stops the build
 of any impl.
 
+#### What `forward(..)` checks, and what it leaves to other tools
+
+Under `forward(..)`, `cargo build` checks the block against its trait.
+A method the trait gains is an error until you list it, write it or
+mark it. A mark or an entry for a method the trait renamed or removed
+is an error too.
+
+Two checks stay a job for a tool that reads the whole crate, such as a
+CI check or a lint, because the build of one impl sees only that impl:
+
+- **An inventory of every impl of the trait**, to find the wrappers
+  that should list what they forward and do not.
+- **A method kept at the default going stale.** Where a block marks a
+  method `#[dispatch(default)]` because the type it wraps keeps the
+  default too, and that type later overrides the method, the mark still
+  names a method of the trait, so the block still builds. The wrapper
+  goes on running the trait's default, not the wrapped type's override.
+
+#### Reading a block from its source
+
+This part is for you if you write a tool that reads the source, such as
+a CI check that audits wrappers, or a lint.
+
+A partial impl block shows only the methods written or marked in it,
+but the impl it becomes has every method of the trait. So read a block
+by this rule: every method of the trait that the block does not show is
+forwarded. Under `forward(..)`, every such method is also named in the
+list, since a block that leaves one out does not build. The methods the
+block does show are:
+
+- **written in full**: the block's own;
+- **marked `#[dispatch(*)]` or with a list of variants**: forwarded,
+  with the body, if there is one, as the arm for the other variants;
+- **marked `#[dispatch(default)]`**: kept at the trait's default.
+
+The fine print:
+
+- **Over a [restatement](restatements.md)**, the trait is the list the
+  restatement gives. A method of the real trait that the restatement
+  does not list is kept at the default without a mark.
+- **On an enum, a provided method without a receiver** that the block
+  does not write is kept at the trait's default, since there is no
+  variant to forward it to. A struct forwards it to its field's type.
+  Under `forward(..)` it still has to be accounted for, but an entry
+  that names it is accepted and the method is still kept at the trait's
+  default, not forwarded.
+- **Under a `#[cfg]`**, what the block holds can differ from build to
+  build; see [Marks under `#[cfg]`](#marks-under-cfg) and
+  [`forward(..)` and `#[cfg]`](#forward-and-cfg).
+- **A marked method without a body**, such as
+  `#[dispatch(default)] fn purge(&self) -> Result<(), String>;`, is not
+  an `ImplItem::Fn` to `syn` 2: it parses inside an impl block as
+  `ImplItem::Verbatim`. A tool that looks only at `ImplItem::Fn` misses
+  every such mark. Parse the verbatim tokens as a `syn::TraitItemFn` to
+  read the mark and the signature.
+
 ### Keep some methods at the default
 
 Some wrappers keep a method at the trait's default on purpose. A
@@ -844,6 +900,11 @@ The fine print:
 - **Only methods count.** Associated types and consts need no entry: an
   override or the first variant supplies them as before.
 - **An enum's block works the same way** as a struct's.
+- **On an enum, an entry may name a provided method without a
+  receiver**, and it is accepted, but the method is still kept at the
+  trait's default, not forwarded, since there is no variant to forward
+  it to. `#[dispatch(default)]` on the method says the same thing
+  plainly.
 
 ### Errors on an entry
 

@@ -336,6 +336,10 @@ to call object safe).
 value the trait is called on. A route can also reach a field or what a
 method returns; [Reaching the target][routes] shows how.
 
+A method that takes `self: Arc<Self>` is forwarded too, through an `Arc`
+you mark `#[dispatch(deref, clone)]`: the payload is handed a clone of
+that pointer. See [Hand the pointer on][routes-clone].
+
 ## 8. Give the enum methods of its own
 
 Sometimes only some variants can answer a question. Put `#[dispatch]` on
@@ -410,6 +414,12 @@ This is a **partial impl block**: you wrote `unit` and `summary`, and
 `sides` was forwarded. Since the block is the impl, the enum does not
 list `Sides` in its own attribute. See [Partial impl
 blocks][partial-impl-blocks].
+
+A block can also list the methods it forwards as they are, with
+`forward(..)` on its attribute. Then it has to account for every method
+of the trait, so a method the trait gains later stops the build until
+you decide what the block does with it. See [Account for every method
+with `forward(..)`][partial-impl-blocks-forward].
 
 ## 10. Forward a trait you do not own
 
@@ -546,10 +556,14 @@ error message and find the cause and the fix.
   [What is generated][what-is-generated].
 - **Look up an option:** [Options][options].
 - **Reach a field, or call through a pointer:**
-  [Reaching the target][routes].
+  [Reaching the target][routes], and [Hand the pointer on][routes-clone]
+  for a method that takes `self: Arc<Self>`.
 - **Forward to only some variants:**
   [Inherent methods][inherent-methods] and
   [Partial impl blocks][partial-impl-blocks].
+- **Hold a wrapper to every method of its trait:**
+  [Account for every method with
+  `forward(..)`][partial-impl-blocks-forward].
 - **Forward a trait or an enum from another crate:**
   [Restatements][restatements].
 - **Wrap the enum in a struct:** [Structs][structs].
@@ -574,8 +588,10 @@ error message and find the cause and the fix.
 [moving-from-enum-dispatch]: moving-from-enum-dispatch.md
 [options]: options.md
 [partial-impl-blocks]: partial-impl-blocks.md
+[partial-impl-blocks-forward]: partial-impl-blocks.md#account-for-every-method-with-forward
 [restatements]: restatements.md
 [routes]: routes.md
+[routes-clone]: routes.md#hand-the-pointer-on-clone
 [structs]: structs.md
 [tour-rs]: ../examples/tour.rs
 [troubleshooting]: troubleshooting.md

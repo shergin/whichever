@@ -208,6 +208,12 @@ points at: `(**inner).describe()`. A method that the pointer itself has
 under the same name never takes over. `Box` has an `as_ref`, for
 example, but a forwarded `as_ref` calls the one on the boxed value.
 
+An inherent method marked `#[dispatch(*)]` may take `self: Arc<Self>`
+or `self: Rc<Self>`. It is forwarded through a variant marked
+`#[dispatch(deref, clone)]` that holds the same pointer, and the payload
+is handed a clone of it. See
+[Hand the pointer on: `clone`](routes.md#hand-the-pointer-on-clone).
+
 ## Options
 
 Options follow the variants in the attribute, as in
