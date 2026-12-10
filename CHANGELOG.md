@@ -5,6 +5,8 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+## 0.10.2 - 2026-12-09
+
 A trait's items may now carry seven distinct `#[cfg]` predicates, up from
 four. A trait at four could not gain one more method under a feature
 without changing the trait itself, since the error's ways out are to
