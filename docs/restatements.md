@@ -208,6 +208,12 @@ The rules:
   to the real trait's default, which the restatement cannot see.
 - **A name a typo away from a listed method** gets "did you mean" with
   that method's name instead.
+- **`forward(..)` on the block** reads the restatement too: the trait is
+  the list the restatement gives, so the block accounts for the methods
+  the restatement lists, and an entry for a method it does not list is
+  an error. See
+  [Where the option goes](partial-impl-blocks.md#where-the-option-goes)
+  under `forward(..)`.
 
 The impl is still written, without the mark, so the error is the only
 one. See

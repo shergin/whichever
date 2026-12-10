@@ -1125,6 +1125,12 @@
 //! name never takes over. `Box` has an `as_ref`, for example, but a
 //! forwarded `as_ref` calls the one on the boxed value.
 //!
+//! An inherent method marked `#[dispatch(*)]` may take `self: Arc<Self>`
+//! or `self: Rc<Self>`. It is forwarded through a variant marked
+//! `#[dispatch(deref, clone)]` that holds the same pointer, and the payload
+//! is handed a clone of it. See
+//! [Hand the pointer on: `clone`](#hand-the-pointer-on-clone).
+//!
 //! ### The options in detail
 //!
 //! - **`with = path`** passes each forwarded result through `path` on its
@@ -1708,9 +1714,15 @@
 //!   method is left to the trait's default already; for a mark that
 //!   forwards, `*` or a list of variants, add the method to the
 //!   restatement.
+//! - **`forward(..)` on the block** reads the restatement too: the trait is
+//!   the list the restatement gives, so the block accounts for the methods
+//!   the restatement lists, and an entry for a method it does not list is
+//!   an error. See
+//!   [Account for every method with `forward(..)`](#account-for-every-method-with-forward).
 //!
-//! tokio's `AsyncWrite` is the common case for the last rule. Its streams
-//! take every buffer in one `poll_write_vectored` call. A restatement of
+//! tokio's `AsyncWrite` is the common case for the rule to list the
+//! provided methods a payload overrides. Its streams take every buffer in
+//! one `poll_write_vectored` call. A restatement of
 //! `tokio::io::AsyncWrite` lists `poll_write_vectored` and
 //! `is_write_vectored` beside the three required methods. Left out, the
 //! enum reports `false` from `is_write_vectored`, whatever its payload

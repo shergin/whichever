@@ -81,7 +81,10 @@ the payload dereferences to), `.field` or `.0` (a field), or `.method()`
 variant is the route `*`, and `#[dispatch(via = .shape)]` reaches a
 field. A second route, `via_mut`, can serve the methods that borrow the
 target mutably, such as a getter that lends mutably. See [Reaching the
-target][routes].
+target][routes]. `clone` beside `deref` on an `Rc` or an `Arc` lets a
+method that takes `self: Rc<Self>` or `self: Arc<Self>` be forwarded,
+handing on a clone of the pointer; see [Hand the pointer
+on][routes-clone].
 
 ```rust
 #[dispatch(deref)]
@@ -222,6 +225,7 @@ a line in [Limits][limits] and a compile-fail case in `tests/ui`.
 [partial-impl-blocks-mark]: partial-impl-blocks.md#mark-a-method-instead-of-writing-it
 [restatements]: restatements.md
 [routes]: routes.md
+[routes-clone]: routes.md#hand-the-pointer-on-clone
 [structs]: structs.md
 [tutorial]: tutorial.md
 [what-is-generated]: what-is-generated.md

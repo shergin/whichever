@@ -5,6 +5,16 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+- `README.md`, `docs/README.md` and `docs/tutorial.md` now point at
+  `forward(..)`, which holds a partial impl block to every method of its
+  trait, and `docs/README.md`, `docs/tutorial.md` and `docs/glossary.md`
+  at `clone`, which forwards a method that takes `self: Arc<Self>` or
+  `self: Rc<Self>` through a pointer marked `#[dispatch(deref, clone)]`.
+  `docs/inherent-methods.md` and the crate docs say that an inherent
+  method marked `#[dispatch(*)]` may take such a receiver, and
+  `docs/restatements.md` and the crate docs that `forward(..)` over a
+  restatement accounts for the methods the restatement lists.
+
 ## 0.10.0 - 2026-12-09
 
 A wrapper can now be held to every method of its trait, and a method
