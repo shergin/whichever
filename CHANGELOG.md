@@ -5,6 +5,8 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-17
+
 An inherent method can now take parameters that its payloads' method
 does not. `call = name(a, b)` on the method's mark writes the call of
 every forwarding arm in full: `#[dispatch(*, call = describe(verbose))]`
