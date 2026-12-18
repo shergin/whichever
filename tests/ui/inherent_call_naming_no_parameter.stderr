@@ -1,0 +1,5 @@
+error: `inputs` is not a parameter of `far`, and `call = forward(..)` hands on the method's parameters by name; `far` takes `operands` and `slots`
+  --> tests/ui/inherent_call_naming_no_parameter.rs:18:34
+   |
+18 |     #[dispatch(*, call = forward(inputs))]
+   |                                  ^^^^^^

@@ -1,0 +1,5 @@
+error: `self` is the receiver, which every arm makes the call on; `call = forward(..)` lists what the method is handed after it
+  --> tests/ui/inherent_call_handing_on_self.rs:18:34
+   |
+18 |     #[dispatch(*, call = forward(self, operands))]
+   |                                  ^^^^

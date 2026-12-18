@@ -1,0 +1,5 @@
+error: `operand` is not a parameter of `misspelt`, and `call = forward(..)` hands on the method's parameters by name; did you mean `operands`?
+  --> tests/ui/inherent_call_naming_a_misspelt_parameter.rs:18:34
+   |
+18 |     #[dispatch(*, call = forward(operand))]
+   |                                  ^^^^^^^

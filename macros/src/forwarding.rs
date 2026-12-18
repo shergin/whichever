@@ -1935,4 +1935,192 @@ mod tests {
             "the arm is unreachable in a build without `B`"
         );
     }
+
+    /// Reads `call`, written as in `call = forward(..)`, against the
+    /// parameters of `signature` after its receiver.
+    fn handed(signature: &Signature, call: &[&str]) -> Result<Handed> {
+        let call: Vec<Ident> = call
+            .iter()
+            .map(|name| Ident::new(name, Span::call_site()))
+            .collect();
+        let called = Ident::new("forward", Span::call_site());
+        let skip = usize::from(signature.receiver().is_some());
+        Handed::read(&call, &called, &signature.ident, &typed(signature, skip))
+    }
+
+    /// The names of `idents`, in order.
+    fn names<'a>(idents: impl IntoIterator<Item = &'a Ident>) -> Vec<String> {
+        idents.into_iter().map(Ident::to_string).collect()
+    }
+
+    #[test]
+    fn a_call_written_in_full_keeps_its_order_and_its_repeats() {
+        let signature: Signature =
+            parse_quote!(fn pair(&self, left: u32, right: u32, unused: u8) -> u32);
+        let read = handed(&signature, &["right", "left", "left"]).unwrap();
+        assert_eq!(
+            names(read.arguments.iter().map(|(binding, _)| binding)),
+            ["right", "left", "left"]
+        );
+        assert_eq!(
+            read.arguments
+                .iter()
+                .map(|(_, index)| *index)
+                .collect::<Vec<_>>(),
+            [1, 0, 0],
+            "each argument carries the index of the parameter it names"
+        );
+        assert_eq!(names(&read.kept), ["unused"]);
+        let none = handed(&signature, &[]).unwrap();
+        assert!(
+            none.arguments.is_empty(),
+            "`call = name()` hands on nothing"
+        );
+        assert_eq!(names(&none.kept), ["left", "right", "unused"]);
+        let all = handed(&signature, &["left", "right", "unused"]).unwrap();
+        assert!(all.kept.is_empty());
+        let free: Signature = parse_quote!(fn make(scale: f32, bias: f32) -> Self);
+        let read = handed(&free, &["bias"]).unwrap();
+        assert_eq!(
+            read.arguments
+                .iter()
+                .map(|(binding, index)| (binding.to_string(), *index))
+                .collect::<Vec<_>>(),
+            [("bias".to_owned(), 1)],
+            "a function without a receiver counts its parameters from the first"
+        );
+        assert_eq!(names(&read.kept), ["scale"]);
+    }
+
+    #[test]
+    fn a_parameter_the_call_leaves_out_may_be_any_pattern() {
+        let signature: Signature = parse_quote!(
+            fn forward(
+                &self,
+                operands: &[u32],
+                (scale, bias): (f32, f32),
+                Point { x, y: height }: Point,
+                whole @ (first, _): (u8, u8),
+                [head, ref tail @ ..]: [u8; 3],
+                _: u8,
+            ) -> u32
+        );
+        let read = handed(&signature, &["operands"]).unwrap();
+        assert_eq!(
+            names(read.arguments.iter().map(|(binding, _)| binding)),
+            ["operands"]
+        );
+        assert_eq!(
+            names(&read.kept),
+            ["scale", "bias", "x", "height", "whole", "first", "head", "tail"],
+            "every binding of a left-out pattern is kept, and a wildcard binds none"
+        );
+        let whole = handed(&signature, &["whole"]).unwrap();
+        assert_eq!(
+            whole.arguments[0].1, 3,
+            "a parameter bound to a name beside its pattern is named by it"
+        );
+        assert!(!names(&whole.kept).contains(&"first".to_owned()));
+    }
+
+    #[test]
+    fn an_argument_that_names_no_parameter_says_what_the_method_takes() {
+        let opening = |argument: &str, method: &str| {
+            format!("`{argument}` is not a parameter of `{method}`, and `call = forward(..)` hands on the method's parameters by name; ")
+        };
+        let error = |signature: &Signature, call: &[&str]| match handed(signature, call) {
+            Ok(_) => panic!("expected an error"),
+            Err(error) => error.to_string(),
+        };
+        let misspelt: Signature =
+            parse_quote!(fn misspelt(&self, operands: &[u32], slots: &[u32]) -> u32);
+        assert_eq!(
+            error(&misspelt, &["operand"]),
+            opening("operand", "misspelt") + "did you mean `operands`?"
+        );
+        let far: Signature = parse_quote!(fn far(&self, operands: &[u32], slots: &[u32]) -> u32);
+        assert_eq!(
+            error(&far, &["inputs"]),
+            opening("inputs", "far") + "`far` takes `operands` and `slots`"
+        );
+        assert_eq!(
+            error(&far, &["operands", "inputs"]),
+            opening("inputs", "far") + "`far` takes `operands` and `slots`",
+            "the first argument that names nothing is the one reported"
+        );
+        let pattern: Signature =
+            parse_quote!(fn pattern(&self, operands: &[u32], (scale, bias): (f32, f32)) -> u32);
+        assert_eq!(
+            error(&pattern, &["scale"]),
+            opening("scale", "pattern")
+                + "`scale` is part of one written as a pattern, which has no name of its own"
+        );
+        let close_but_bound: Signature =
+            parse_quote!(fn close(&self, scales: f32, (scale, bias): (f32, f32)) -> u32);
+        assert_eq!(
+            error(&close_but_bound, &["scale"]),
+            opening("scale", "close")
+                + "`scale` is part of one written as a pattern, which has no name of its own",
+            "a name a pattern binds is said before a close name"
+        );
+        let nothing: Signature = parse_quote!(fn m(&self) -> u32);
+        assert_eq!(
+            error(&nothing, &["x"]),
+            opening("x", "m") + "`m` has none to hand on"
+        );
+        let only_patterns: Signature = parse_quote!(fn m(&self, (a, b): (u8, u8)) -> u32);
+        assert_eq!(
+            error(&only_patterns, &["c"]),
+            opening("c", "m") + "`m` has none to hand on"
+        );
+    }
+
+    #[test]
+    fn a_plan_over_a_call_written_in_full_matches_the_self_it_hands_on() {
+        // A struct's inherent method matches a `Self` beside the receiver.
+        let subject: Subject = parse_quote!(
+            struct Gauge(Level);
+        );
+        let entries = subject.read().unwrap();
+        let mut signature: Signature = parse_quote!(
+            fn blend(&self, weight: f32, other: &Self, ignored: &Self, (r, g): (u8, u8)) -> u32
+        );
+        let method = signature.ident.clone();
+        let call: Call = syn::parse_str("mix(other, weight)").unwrap();
+        let read = MethodPlan::read(
+            &mut signature,
+            ArgumentNames::WrittenOrGenerated,
+            SelfArguments::Dispatch,
+            None,
+            &ReturnSite {
+                method: &method,
+                subject: subject.ident(),
+                one_target: subject.has_one_target(),
+                way_out: way_out(),
+                default: None,
+                block: None,
+            },
+            None,
+            &entries,
+            Some(&call),
+        );
+        let plan = match read {
+            Ok(plan) => plan,
+            Err(error) => panic!("a plan: {error}"),
+        };
+        assert_eq!(names(&plan.arguments), ["other", "weight"]);
+        assert_eq!(
+            plan.same_variant
+                .iter()
+                .map(|(position, _)| *position)
+                .collect::<Vec<_>>(),
+            [0],
+            "a `Self` the call names is matched beside the receiver, by its place in the call"
+        );
+        assert_eq!(
+            names(&plan.kept),
+            ["ignored", "r", "g"],
+            "a `Self` the call leaves out is the method's own"
+        );
+    }
 }

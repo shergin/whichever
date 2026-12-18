@@ -1637,4 +1637,29 @@ mod tests {
         assert!(ReceiverKind::Pinned(Borrow::Shared).borrow() == Some(Borrow::Shared));
         assert!(ReceiverKind::Pinned(Borrow::Exclusive).borrow() == Some(Borrow::Exclusive));
     }
+
+    #[test]
+    fn a_pattern_binds_its_names_in_the_order_it_writes_them() {
+        let bound = |pattern: Pat| -> Vec<String> {
+            bindings(&pattern).iter().map(Ident::to_string).collect()
+        };
+        assert_eq!(bound(parse_quote!(operands)), ["operands"]);
+        assert_eq!(bound(parse_quote!(mut operands)), ["operands"]);
+        assert_eq!(bound(parse_quote!((scale, bias))), ["scale", "bias"]);
+        assert_eq!(
+            bound(parse_quote!(Point { x, y: height, .. })),
+            ["x", "height"],
+            "a shorthand field binds its own name, and a written one the name after the colon"
+        );
+        assert_eq!(
+            bound(parse_quote!(whole @ (first, second))),
+            ["whole", "first", "second"],
+            "the name before `@` comes first, then the names after it"
+        );
+        assert_eq!(bound(parse_quote!([head, ref tail @ ..])), ["head", "tail"]);
+        assert!(bound(parse_quote!(_)).is_empty());
+        assert!(bound(parse_quote!((_, _))).is_empty());
+        assert_eq!(bound(parse_quote!(&(a, ref b))), ["a", "b"]);
+        assert_eq!(bound(parse_quote!(&mut value)), ["value"]);
+    }
 }

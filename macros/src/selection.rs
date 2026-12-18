@@ -983,6 +983,40 @@ mod tests {
             error.contains("`#[dispatch(*, call = size)]`, and call that method from `encode`"),
             "{error}"
         );
+        // A call written in full is spelled with its list, so that the
+        // mark the sentence names is the one to write.
+        let error = message(select(
+            codecs(),
+            quote!(*, call = size(level, level,)),
+            Some(parse_quote!({
+                let zero = 0;
+                match self {
+                    Self::Skip => zero,
+                }
+            })),
+        ));
+        assert!(
+            error.contains(
+                "`#[dispatch(*, call = size(level, level))]`, and call that method from `encode`"
+            ),
+            "{error}"
+        );
+        let error = message(select(
+            codecs(),
+            quote!(*, call = size()),
+            Some(parse_quote!({
+                if false {
+                    return 0;
+                }
+                match self {
+                    Self::Skip => 0,
+                }
+            })),
+        ));
+        assert!(
+            error.contains("`#[dispatch(*, call = size())]`, and call that method from `encode`"),
+            "{error}"
+        );
     }
 
     #[test]

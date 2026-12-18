@@ -798,4 +798,25 @@ mod tests {
             "a body refused under a mark that does not parse is replaced all the same"
         );
     }
+
+    #[test]
+    fn the_closing_arm_reads_the_names_a_pattern_parameter_binds() {
+        let (function, spelled) = standing(parse_quote! {
+            #[dispatch(*, call = forward(operands))]
+            fn forward(&self, operands: &[u32], (scale, bias): (f32, f32), _: u8) -> f32 {
+                match self {
+                    Self::Constant => scale + bias,
+                }
+            }
+        });
+        let [Stmt::Expr(Expr::Match(closed), None)] = function.block.stmts.as_slice() else {
+            panic!("one `match self`: {spelled}");
+        };
+        assert_eq!(closed.arms.len(), 2, "{spelled}");
+        assert_eq!(
+            closed.arms[1].body.to_token_stream().to_string(),
+            "{ let _ = (& operands , & scale , & bias ,) ; :: core :: unreachable ! () }",
+            "every name the parameters bind is read, and a wildcard binds none"
+        );
+    }
 }
