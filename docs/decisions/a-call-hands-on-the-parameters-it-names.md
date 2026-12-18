@@ -32,11 +32,13 @@ with E0061.
 What existed expressed it only as a second method: `forward` written by
 hand, answering the sources and calling a marked `compute` for the rest,
 which then needs arms for the sources that say `unreachable!()`. That is
-two `match`es a call, a wildcard arm and a panic no hand writes, and the
-second `match` is measured, not assumed away: the suite times the
-composition against the one `match`
+two `match`es in the source, a wildcard arm and a panic no hand writes.
+Whether the two become one dispatch is the optimizer's decision. It rests
+on the second method being inlined into the first, which nothing in the
+source shows. The suite times both outcomes against the one `match`
 ([benchmarks/RESULTS.md](../../benchmarks/RESULTS.md), "A method wider
-than its payloads'").
+than its payloads'"), and topos's own benchmark of its run loop had the
+composition slower until `compute` was marked `#[inline(always)]` (#79).
 
 Earlier surveys met nearby shapes and called them not dispatch, and they
 stay so. rsipstack 0.8.5's `send` and `serve_loop` and uucore's
@@ -71,13 +73,15 @@ mark without `call` is that with the method's own name.
   under a `#[cfg]`.
 - A struct's method takes the same option. A `Self` parameter the call
   names is the other value's field, as it is without the list, and one it
-  leaves out is not looked at.
+  leaves out is not looked at. A struct's function without a receiver
+  takes it too, and a `Self` parameter the call names there is the
+  sentence it was, since no value holds a field to hand on.
 - The receiver is the call's receiver and is not listed. `self`, an
   expression and a name that is no parameter are one sentence each, on
   the argument. An expression's sentence names the composition that
   serves it: a method written without a mark computes the value and
-  passes it to the marked one as a parameter, which costs a call that
-  inlines and no second `match`.
+  passes it to the marked one as a parameter, which costs one more call
+  and no second `match`.
 - Nothing else about the mark changes. Beside `field` or `value`, which
   make no call, `call` is the sentence it was. In a partial impl block
   `call` stays refused: a trait method has the trait's signature on both
@@ -94,8 +98,10 @@ mark without `call` is that with the method's own name.
   method expands to the `match` topos wrote by hand, the 24 forwarding
   arms in the enum's order and then the three arms as written, and its
   tests pass over it (the probe of 2026-12-17).
-- The benchmark subject above, with the hand, the attribute and the
-  composition checked against each other before anything is timed.
+- The benchmark subject above: the attribute's method compiles to what
+  the hand's does, and the composition is timed with its second method
+  inlined and out of line, each checked against the hand before anything
+  is timed.
 - The probes of 2026-12-17: an argument of the wrong type, one too many
   and a `String` handed on twice each get rustc's error on the argument
   in the attribute; a variant with two fields under `*` gets its sentence
@@ -128,4 +134,4 @@ mark without `call` is that with the method's own name.
 - A sentence for a parameter nothing reads, or for one named twice: each
   is a rustc diagnostic a hand gets on the same token.
 - Leaving the shape to the composition, as an example. It is not the
-  hand's output, and the second `match` is measured.
+  hand's output, and what it compiles to is not the author's to say.
