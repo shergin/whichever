@@ -481,11 +481,29 @@ macro_rules! whichever_forward {
 
 /// `forward` as it had to be written before `call` took arguments: a method
 /// without a mark answers the sources and calls a marked `compute` for the
-/// rest, which needs arms for the sources that never run. Both methods say
-/// `#[inline]`, as the hand's does, so what differs from the hand is the
-/// second `match` and nothing else.
+/// rest, which needs an arm for the sources that never runs. Both methods
+/// say `#[inline]`, as the hand's does, so what differs from the hand is the
+/// second `match` and nothing else, and the optimiser is free to merge the
+/// two.
 macro_rules! composition_forward {
     ($E:ident, [ $($V:ident),* ]) => {
+        composition_methods!($E, { #[inline] });
+    };
+}
+
+/// The same composition with `compute` left without `#[inline]`, as the
+/// 0.10 example writes it: `forward` is inlined into the caller, and
+/// `compute`, with the second `match` inside it, is a call into this crate.
+macro_rules! composition_out_of_line_forward {
+    ($E:ident, [ $($V:ident),* ]) => {
+        composition_methods!($E, {});
+    };
+}
+
+/// The two methods of a composition; `$compute` holds the attributes of the
+/// marked `compute` beside its mark.
+macro_rules! composition_methods {
+    ($E:ident, { $(#[$compute:meta])* }) => {
         #[::whichever::dispatch]
         impl $E {
             #[inline]
@@ -499,7 +517,7 @@ macro_rules! composition_forward {
             }
 
             #[dispatch(*, call = forward)]
-            #[inline]
+            $(#[$compute])*
             fn compute(&self, operands: &[u64; 2]) -> u64 {
                 match self {
                     Self::Leaf(_) | Self::Parameter(_) | Self::Input(_) => unreachable!(),

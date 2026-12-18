@@ -99,8 +99,8 @@ shape of an expression engine's node, and it has enums of its own, with
 - The enum's `forward(&self, operands, parameters, inputs)` hands the
   operands to an operation and reads the two tables for a source.
 
-There are three subjects, and the question is whether the third costs
-more than the first:
+There are four subjects. The question is what the two compositions cost
+next to the one `match`:
 
 - `hand` writes one `match`.
 - `whichever` writes it with `#[dispatch(*, call = forward(operands))]`
@@ -108,7 +108,21 @@ more than the first:
 - `composition` writes it the way `whichever` 0.10 needed: `forward`
   without a mark, answering the sources and calling a private method
   marked `#[dispatch(*, call = forward)]` for the rest, whose body has
-  an `unreachable!()` arm for the sources. That is two `match`es a call.
+  an `unreachable!()` arm for the sources. That is two `match`es in the
+  source. Both methods say `#[inline]`, so the bench crate sees both
+  bodies. In the report this row is "two methods, both inlined".
+- `composition_out_of_line` is the same two methods with `compute` left
+  without `#[inline]`, exactly as the 0.10 example in the decision record
+  writes it. `forward` is inlined into the loop, and `compute`, with the
+  second `match` inside it, is a call into the subjects crate. In the
+  report this row is "two methods, the second out of line".
+
+Both compositions are there because the source does not decide what they
+cost. Whether the two `match`es become one dispatch is the optimiser's
+choice, and it can only make it when the second method is inlined into
+the first. The first row is the case where it can, the second the case
+where it cannot. A user reading the two methods cannot tell which one
+they get.
 
 The loop calls `forward` once per element over 64 Ki elements in the
 `shuffled` layout, the mixed collection an engine walks, with the same
@@ -197,14 +211,15 @@ safe), the vtable methods are the very same
 functions the enums call, and nothing lets the compiler see a box's
 concrete type.
 
-**Every method in `wider` says `#[inline]`.** The attribute carries an
-inherent method's own attributes and adds none. So the `whichever`
-subject writes `#[inline]` on `forward`, as the hand does, and the
-composition writes it on both of its methods. Without it the
-32-variant `forward` stays an out-of-line call from the bench crate,
-and the composition's second method an out-of-line call from the first.
+**Every method in `wider` says `#[inline]`, but one.** The attribute
+carries an inherent method's own attributes and adds none. So the
+`whichever` subject writes `#[inline]` on `forward`, as the hand does,
+and `composition` writes it on both of its methods. Without it the
+32-variant `forward` stays an out-of-line call from the bench crate.
 With it, the only difference left from the hand is the second `match`,
-which is the question.
+which is the question. The one exception is `compute` in
+`composition_out_of_line`, which leaves `#[inline]` out on purpose: that
+row measures the second `match` when it stays a call.
 
 **Two families, not one.** Any comparison of enum dispatch with a vtable is
 dominated by one question: does the payload method get inlined? Measuring
@@ -249,8 +264,8 @@ confidence interval of each table, so a noisy run is visible.
 
 `cargo test -p dispatch-subjects` checks, before anything is timed, that
 every subject returns exactly what the hand-written enum returns, for every
-method, and that both `wider` subjects answer `forward` as the hand's enum
-does, sources included.
+method, and that every `wider` subject answers `forward` as the hand's
+enum does, sources included.
 
 ## Reading the results
 
@@ -295,10 +310,13 @@ What the tables show, and why:
   allocation per element.
 - In `wider`, `whichever` and the hand write the same `match`, and the
   generated-code table says whether they compile to the same
-  instructions. The composition's row is the price of its second
-  `match`. Once both of its methods are inlined, the optimiser may merge
-  the two into one dispatch; the generated-code table shows whether it
-  did, and the timing what is left.
+  instructions. The two composition rows are the price of the second
+  `match`. When both methods are inlined, the optimiser may merge the
+  two into one dispatch; the generated-code table shows whether it did,
+  and the timing what is left. With `compute` out of line, the second
+  `match` stays a call, and its cost shows in full. Neither composition
+  is expected to compile to the hand's instructions. The script reports
+  them as different and does not fail on it.
 - `monomorphic` is the floor. The distance from it is the price of having
   a choice at all. Where it reads `<0.01`, the optimiser folded the whole
   loop into a constant.

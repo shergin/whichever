@@ -25,9 +25,9 @@
 //! The `wider` families are a second shape, the one an inherent method has
 //! when the enum's method takes more parameters than its payloads' method:
 //! most variants hold an operation whose `forward` takes the operands alone,
-//! and three are sources the enum answers from the other parameters. `hand`,
-//! `whichever` and `composition` each export `wider::Any8` and
-//! `wider::Any32`, implementing [`Node`].
+//! and three are sources the enum answers from the other parameters.
+//! `hand`, `whichever`, `composition` and `composition_out_of_line` each
+//! export `wider::Any8` and `wider::Any32`, implementing [`Node`].
 
 #[macro_use]
 mod macros;
@@ -36,6 +36,7 @@ pub mod payloads;
 
 pub mod ambassador;
 pub mod composition;
+pub mod composition_out_of_line;
 pub mod delegate;
 pub mod delegation;
 pub mod dynamic;
@@ -305,6 +306,12 @@ mod tests {
     fn wider_composition_agrees_with_hand() {
         forwards_like::<hand::wider::Any8, composition::wider::Any8>();
         forwards_like::<hand::wider::Any32, composition::wider::Any32>();
+    }
+
+    #[test]
+    fn wider_composition_out_of_line_agrees_with_hand() {
+        forwards_like::<hand::wider::Any8, composition_out_of_line::wider::Any8>();
+        forwards_like::<hand::wider::Any32, composition_out_of_line::wider::Any32>();
     }
 
     #[test]

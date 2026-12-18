@@ -177,5 +177,9 @@ macro_rules! for_each_wider_subject {
             type $T = ::dispatch_subjects::composition::wider::$Any;
             $body;
         }
+        {
+            type $T = ::dispatch_subjects::composition_out_of_line::wider::$Any;
+            $body;
+        }
     }};
 }

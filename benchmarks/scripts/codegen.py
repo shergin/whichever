@@ -46,7 +46,7 @@ FAMILIES = ["trivial", "opaque"]
 VARIANTS = [2, 8, 32]
 METHODS = ["area", "scale"]
 # The `wider` enums: one method, `forward`, at 8 and 32 variants.
-WIDER_SUBJECTS = ["hand", "whichever", "composition"]
+WIDER_SUBJECTS = ["hand", "whichever", "composition", "composition_out_of_line"]
 WIDER_VARIANTS = [8, 32]
 
 PROBE = re.compile(
@@ -239,7 +239,7 @@ def main():
     flat = [entry for by_subject in results.values() for entry in by_subject.values()]
     (args.out / "results.json").write_text(json.dumps({"asm": str(asm_path), "probes": flat}, indent=1))
 
-    width = max(len(s) for s in SUBJECTS)
+    width = max(len(s) for s in SUBJECTS + WIDER_SUBJECTS)
     for method in METHODS:
         for family in FAMILIES:
             print(f"\n{method}, {family} payloads: instructions / shape (* = identical to hand-written)")

@@ -44,11 +44,13 @@ LABELS = {
     "delegate": "delegate",
     "box_dyn": "`Box<dyn Trait>`",
     "monomorphic": "no dispatch (one type)",
-    "composition": "two methods, the second marked",
+    "composition": "two methods, both inlined",
+    "composition_out_of_line": "two methods, the second out of line",
 }
 # The rows of the `wider` table: the hand, the call written in full, and the
-# composition of two methods it replaces.
-WIDER_SUBJECTS = ["hand", "whichever", "composition"]
+# composition of two methods it replaces, with the second method inlined into
+# the first and left out of line.
+WIDER_SUBJECTS = ["hand", "whichever", "composition", "composition_out_of_line"]
 CODEGEN_SUBJECTS = {"dynamic": "box_dyn", "mono": "monomorphic"}
 
 
@@ -203,7 +205,7 @@ def wider_section(groups):
     body, ci = table(group, columns, lambda c: f"{c} variants", rows=WIDER_SUBJECTS)
     return (
         "`forward` hands the operands to the operation most variants hold and answers three source variants from two tables it is also handed. "
-        "`whichever` writes it with `call = forward(operands)`; the composition is `forward` written without a mark, calling a marked `compute`. "
+        "`whichever` writes it with `call = forward(operands)`; the composition is `forward` written without a mark, calling a marked `compute`, with `#[inline]` on both methods or on `forward` alone. "
         "`trivial` bodies, `shuffled` layout.\n\n"
         f"{body}\n\n95% confidence interval within ±{ci * 100:.1f}% of the median in every cell.\n"
     )

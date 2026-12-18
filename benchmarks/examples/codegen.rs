@@ -93,6 +93,7 @@ macro_rules! probe_wider_subject {
 probe_wider_subject!(hand_wider, hand);
 probe_wider_subject!(whichever_wider, whichever);
 probe_wider_subject!(composition_wider, composition);
+probe_wider_subject!(composition_out_of_line_wider, composition_out_of_line);
 
 fn main() {
     println!("payload (two u64):        {:>3} bytes", size_of::<V0>());
