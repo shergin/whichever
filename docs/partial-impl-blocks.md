@@ -579,7 +579,10 @@ These items give an error in the block:
   block instead.
 - **A method without a body and without a mark.**
 - **A mark that does not parse.**
-- **A mark with an inherent method's option**, such as `call`.
+- **A mark with an inherent method's option**, such as `call`, with a
+  list or without one. A trait method is called by its own name, and has
+  the trait's signature on both sides, so there is no name to change and
+  no parameter to leave out. A mark here takes `via` only.
 - **A second mark on a method that already has one.**
 - **`#[dispatch(default)]` on a method with a body.**
 - **A mark on a name the trait has in no build**
@@ -655,6 +658,11 @@ impl Describe for AnyShape {
 ```
 
 See [Code around the `match`](inherent-methods.md#code-around-the-match).
+
+The inherent method may take a parameter the payloads' method does not,
+for an arm of the enum's own to read, and hand on only the others with
+[`call = name(a, b)`](inherent-methods.md#call--namea-b-hand-on-the-parameters-you-name).
+Your trait method then passes that value in.
 
 ## On a struct
 

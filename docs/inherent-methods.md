@@ -60,6 +60,7 @@ The options change what each forwarding arm becomes:
 | (none) | `inner.method(args)` |
 | `with = path` | `path(inner.method(args))` |
 | `call = name` | `inner.name(args)` |
+| `call = name(a, b)` | `inner.name(a, b)` |
 | `field = name` | the field `inner.name`, borrowed or read |
 | `value` | the target itself, borrowed or read |
 | `via = route` | the call or place, on the target the route reaches, whatever the method borrows |
@@ -69,7 +70,8 @@ On this page:
 - [Choose the variants](#choose-the-variants)
 - [Forward to every variant but a few](#forward-to-every-variant-but-a-few)
 - [How the call is written](#how-the-call-is-written)
-- [Options](#options)
+- [Options](#options), among them
+  [parameters the payloads do not take](#call--namea-b-hand-on-the-parameters-you-name)
 - [Methods that return `Self`](#methods-that-return-self),
   [`async` methods](#async-methods),
   [`Self` arguments](#self-arguments)
@@ -136,7 +138,11 @@ Among them:
 - They name their variants by path, as `Self::Empty`.
 - They are written in the method's declared return type. No `with`
   wraps them.
-- They may read the fields their pattern binds.
+- They may read the fields their pattern binds, and the method's
+  parameters. That includes a parameter the payloads' method does not
+  take, which the mark leaves out of the call: see [`call = name(a, b)`:
+  hand on the parameters you
+  name](#call--namea-b-hand-on-the-parameters-you-name).
 
 One difference from a partial impl block: a `Self` argument is no
 obstacle here, because an inherent method hands it on as it is (see
@@ -189,8 +195,16 @@ in it:
 error: `describe` is forwarded to every variant, so its body is one `match self` holding the arms of the variants the enum handles itself and nothing else; move this body's `match self` into an inherent method marked `#[dispatch(*, call = describe)]`, and call that method from `describe`, written without a mark
 ```
 
-A body with no `match self` at all gets the other error, "its body
-would never run".
+When the mark writes its call in full, the error spells the mark with
+its list, as in `#[dispatch(*, call = describe(verbose))]`. A body with
+no `match self` at all gets the other error, "its body would never
+run".
+
+The same split serves a value that no parameter holds, such as one
+computed from two parameters. The plain method computes it and passes it
+to the marked one as a parameter, and the marked one hands it on with
+[`call = name(a, b)`](#call--namea-b-hand-on-the-parameters-you-name).
+That costs one more call, which inlines, and no second `match`.
 
 A trait method works the same way: write it in full in a
 [partial impl block](partial-impl-blocks.md#call-the-payloads-from-a-method-you-wrote),
@@ -249,7 +263,132 @@ pub fn label(&self) -> String;
 ```
 
 Each arm calls the payload's `describe`, so the enum's `label` returns
-what the payload's `describe` returns.
+what the payload's `describe` returns. Each arm hands on every parameter
+of the method, in the method's order, as a mark without `call` does. To
+hand on only some of them, write the call in full, as in the next
+section.
+
+### `call = name(a, b)`: hand on the parameters you name
+
+Sometimes the enum's method takes a parameter that the payloads' method
+does not. This happens when the enum answers some variants itself and
+needs a value for them that the payloads have no use for. Write the call
+in full: the payloads' method, and in parentheses the parameters to hand
+on to it.
+
+```rust
+impl Circle {
+    pub fn radius(&self) -> f64 { /* ... */ }
+}
+
+#[whichever::dispatch]
+impl AnyShape {
+    #[dispatch(Circle, call = radius())]
+    pub fn radius_or(&self, default: f64) -> f64 {
+        default
+    }
+}
+```
+
+The `Circle` arm is `inner.radius()`, handed nothing. Every other
+variant returns `default`. Without the list, the arm would hand `default`
+on to `Circle::radius`, which takes no such parameter, and rustc would
+reject the call.
+
+Under `*`, the arms you write yourself read such a parameter. Here the
+payloads describe themselves, and `Empty` needs a text of its own:
+
+```rust
+impl Circle {
+    pub fn describe(&self, verbose: bool) -> String { /* ... */ }
+}
+impl Square {
+    pub fn describe(&self, verbose: bool) -> String { /* ... */ }
+}
+
+#[whichever::dispatch]
+impl AnyShape {
+    #[dispatch(*, call = describe(verbose))]
+    pub fn describe(&self, verbose: bool, placeholder: &str) -> String {
+        match self {
+            Self::Empty => String::from(placeholder),
+        }
+    }
+}
+```
+
+`describe` becomes one `match`, as you would write it by hand:
+
+```rust
+pub fn describe(&self, verbose: bool, placeholder: &str) -> String {
+    match self {
+        Self::Circle(inner) => inner.describe(verbose),
+        Self::Square(inner) => inner.describe(verbose),
+        Self::Empty => String::from(placeholder),
+    }
+}
+```
+
+`verbose` is handed on to every payload. `placeholder` is the method's
+own, and only the `Empty` arm reads it.
+
+#### The fine print of a call written in full
+
+- **One list serves every forwarding arm.** Each arm makes the same
+  call, and that is what makes the arms forwarding. A method whose
+  variants need different arguments is not forwarding: write it by hand.
+- **The list is the call, as you would write it in an arm.** Name the
+  parameters in any order, one of them more than once, as in
+  `call = blend(color, color)`, or none at all, `call = name()`.
+- **rustc judges the call.** The attribute writes the call as you wrote
+  it, so rustc reads it as it reads a hand-written arm. A wrong number of
+  arguments is E0061, a wrong type E0308, and a value moved twice E0382.
+  Each is reported on the argument inside `call = name(..)`, where you
+  named it.
+- **A parameter the call leaves out is the method's own.** Your arms
+  under `*` read it, or the body does, for the variants the method does
+  not list. No arm hands it on, so it needs no name of its own and may
+  be written as any pattern, such as `(scale, bias): (f32, f32)`.
+- **A parameter that nothing reads gets rustc's `unused_variables`
+  warning**, on the parameter, as in a hand-written method. The
+  attribute does not judge this itself, because an arm under `#[cfg]`
+  may read the parameter in some builds only.
+- **An argument is the name of one of the method's parameters.** A name
+  the method does not have is an error, with "did you mean" when a
+  parameter's name is close. A name bound inside a parameter written as a
+  pattern is an error too, because that parameter has no name of its own
+  to hand on. Take the value as one named parameter instead.
+- **The receiver is not listed.** Every arm makes the call on the
+  payload, so `self` in the list is an error.
+- **An argument is a name, not an expression.** `call = describe(!quiet)`
+  is an error: the attribute is not a place to write code, and the list
+  is one call for every arm. Compute the value in a method without a
+  mark, and pass it to the marked one as a parameter:
+
+  ```rust
+  pub fn describe_quietly(&self, quiet: bool) -> String {
+      self.describe(!quiet, "")
+  }
+  ```
+
+  That costs one more call, which inlines, and no second `match`.
+- **`call = name` without parentheses keeps its meaning**: the method
+  under another name, handed every parameter in the method's order. A
+  mark without `call` is the same, with the method's own name.
+- **A `Self` parameter** the call names is handed on as it is (see
+  [`Self` arguments](#self-arguments)). One the call leaves out is the
+  method's own, like any other.
+- **A generic method's call spells out its generic arguments** where no
+  argument fixes them, as without the list. That is decided from the
+  method's whole signature, the parameters the call leaves out included.
+- **A variant that cannot be forwarded gets its error alone.** In the
+  arm that stands in for it, the method still reads every parameter,
+  named by the call or not, so no warning about an unused parameter
+  stands beside the error, in any build.
+- **Nothing else about the mark changes.** Beside `field` or `value`,
+  which make no call, `call` is an error in either form. In a partial
+  impl block, `call` is an error too: a trait method has the trait's
+  signature on both sides, so there is no parameter to leave out.
 
 ### `field = name`: read a field
 
@@ -363,6 +502,10 @@ impl AnyShape {
 }
 ```
 
+A mark that writes its call in full hands on the `Self` parameters it
+names, as they are. One it leaves out is the method's own; see
+[`call = name(a, b)`](#call--namea-b-hand-on-the-parameters-you-name).
+
 On a struct this is different; see [On a struct](#on-a-struct).
 
 ## Methods that take `self` by value on a `deref` variant
@@ -467,4 +610,19 @@ impl Pair {
   both by hand.
 - A `Self` argument is the other value's field, as in a struct's trait
   impl.
+- A mark may write its call in full. A `Self` parameter the call names
+  is the other value's field, as without the list, and one it leaves out
+  is not looked at:
+
+  ```rust
+  #[dispatch(*, call = merged(other, weight))]
+  pub fn merged(&self, other: &Self, _unrelated: &Self, weight: u8) -> u8;
+  ```
+
+  Here the call is `merged` on the marked field, handed the other
+  value's field and `weight`, and `_unrelated` is left alone. (A method
+  without a body has no arm that reads it, so without the `_` it gets
+  rustc's `unused_variables` warning.) A method without a receiver takes the list too, as in
+  `call = new(radius)`; a `Self` parameter it names there is an error,
+  since a `Self` argument is unwrapped beside a receiver only.
 - A return-position `impl Trait` is forwarded as it is.

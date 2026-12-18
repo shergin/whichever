@@ -290,14 +290,20 @@ impl Arith256 {
 ```
 
 `call` and `with` work as on any inherent method. `async fn`,
-`unsafe fn` and generic functions are forwarded too.
+`unsafe fn` and generic functions are forwarded too. A mark may write the
+call in full, `#[dispatch(*, call = from(v))]`, to hand on only the
+parameters it names (see
+[`call = name(a, b)`](inherent-methods.md#call--namea-b-hand-on-the-parameters-you-name)).
+A `Self` parameter it leaves out is the function's own; one it names is
+the error below, as without the list.
 
 ### What the field's type cannot be asked
 
 Some functions still cannot come from the field's type:
 
 - one that takes a `Self` argument, because a `Self` argument is
-  unwrapped beside a receiver only;
+  unwrapped beside a receiver only (for an inherent function whose mark
+  writes its call in full, a `Self` argument the call hands on);
 - one over a field that holds a trait object, which has no function to
   call without a value;
 - one over a field reached through a field or a method, whose type the

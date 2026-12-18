@@ -952,12 +952,79 @@ around it.
 a mark, and have it call a private inherent method marked
 `#[dispatch(*, call = describe)]` whose body is the `match self` with
 your arms. The error names the payloads' method for you, `describe`
-here. For a trait method, write the method in full in a
+here. When the mark writes its call in full, the error spells it with its
+list, `#[dispatch(*, call = describe(verbose))]`, and the method you
+move the `match` into takes the parameters that list names. For a trait method, write the method in full in a
 [partial impl block][partial-impl-blocks-call] and call the inherent
 method from it. See [Code around the `match`][inherent-methods-around-the-match].
 
 A body with no `match self` at all gets "its body would never run"
 instead. Make the body one `match self`, or end the signature with `;`.
+
+### "is not a parameter of `describe`, and `call = describe(..)` hands on the method's parameters by name"
+
+```text
+error: `verbos` is not a parameter of `describe`, and `call = describe(..)` hands on the method's parameters by name; did you mean `verbose`?
+```
+
+It points at an argument inside `call = name(..)` on an inherent
+method's mark. Where no parameter's name is close, the sentence ends
+another way:
+
+- "`describe` takes `verbose` and `placeholder`", listing the method's
+  parameters;
+- "`scale` is part of one written as a pattern, which has no name of its
+  own", when the name is bound inside a parameter such as
+  `(scale, bias): (f32, f32)`;
+- "`describe` has none to hand on", when no parameter of the method is a
+  plain name.
+
+Two more sentences are about the same list:
+
+```text
+error: `self` is the receiver, which every arm makes the call on; `call = describe(..)` lists what the method is handed after it
+```
+
+```text
+error: `!quiet` is not a parameter's name, and `call = describe(..)` hands on the method's parameters by name; a method written without a mark can compute any other value and pass it to this one as a parameter
+```
+
+**What it means.** `call = name(a, b)` writes the call of every
+forwarding arm in full, and each argument is one of the marked method's
+parameters, by its name. One list serves every arm, so it can hold no
+value an arm would compute. The receiver is what each arm makes the
+call on, so it is not listed.
+
+**The fix.**
+
+- **A misspelt name:** write the parameter's name as the signature has
+  it.
+- **A name inside a pattern:** take the value as one named parameter,
+  `scale: f32`, or the whole tuple as one, and name that.
+- **`self`:** drop it from the list.
+- **An expression:** compute the value in a method written without a
+  mark, and pass it to the marked method as a parameter that the list
+  names. That is one more call, which inlines, and no second `match`.
+  See [`call = name(a, b)`][inherent-methods-call-in-full].
+
+### E0061, E0308 or E0382 on an argument inside `call = name(..)`
+
+```text
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+```
+
+**What it means.** The call that `call = name(a, b)` writes in full
+hands the payloads' method too many or too few arguments (E0061), one of
+the wrong type (E0308), or one value twice where it is moved (E0382).
+The attribute writes the call as you listed it, and rustc reads it as it
+would the same arm written by hand. It reports the error on the
+argument inside the mark.
+
+**The fix.** List the parameters the payloads' method takes, in its
+order. To hand on one value twice, take it by reference or make it
+`Copy`, as you would in a hand-written arm. A parameter you leave out is
+the method's own; one that nothing reads gets rustc's
+`unused_variables` warning, which a `_` in front of its name silences.
 
 ### "has no method `purge`, so this mark applies to nothing"
 
@@ -1552,6 +1619,7 @@ reproduces the error helps most.
 [glossary-target]: glossary.md#target
 [inherent-methods]: inherent-methods.md
 [inherent-methods-around-the-match]: inherent-methods.md#code-around-the-match
+[inherent-methods-call-in-full]: inherent-methods.md#call--namea-b-hand-on-the-parameters-you-name
 [limits]: limits.md
 [limits-conversions]: limits.md#conversions
 [limits-receivers]: limits.md#receivers

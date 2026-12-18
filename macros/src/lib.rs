@@ -355,6 +355,7 @@ pub fn dispatchable(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// | `*` with a body | The body is one `match self` with the enum's own arms; every other variant is forwarded. |
 /// | `with = path` | Wraps each forwarded result: `path(inner.method(args))`. |
 /// | `call = name` | Calls the payload's method `name` instead. |
+/// | `call = name(a, b)` | Writes the call in full, `inner.name(a, b)`: the parameters it names are handed on, and the ones it leaves out are the method's own. |
 /// | `field = name` | The arm is the field `inner.name`, borrowed or read. |
 /// | `value` | The arm is the target itself, borrowed or read. |
 /// | `via = route` | Reaches the target by a route, for this method alone, whatever it borrows. |

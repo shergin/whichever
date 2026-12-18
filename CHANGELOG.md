@@ -5,6 +5,48 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+An inherent method can now take parameters that its payloads' method
+does not. `call = name(a, b)` on the method's mark writes the call of
+every forwarding arm in full: `#[dispatch(*, call = describe(verbose))]`
+makes each arm `inner.describe(verbose)`. The parameters the list names
+are handed on, and the ones it leaves out are the method's own, read by
+the arms the enum writes itself or by the body for the variants the mark
+does not list. So an enum that answers some variants from a value the
+payloads have no use for keeps one `match`, where before it was written
+by hand or split into two methods with an `unreachable!()` arm. It is an
+addition: `call = name` still hands on every parameter, and nothing that
+compiled before changes meaning.
+
+- `call = name(a, b)` on an inherent method's mark, of an enum or a
+  struct. The list is the call as a hand writes it in an arm: parameters
+  of the marked method by name, in any order, one of them more than once
+  or none, `call = name()`. One list serves every forwarding arm. rustc
+  judges the call it makes, E0061 for a wrong count, E0308 for a wrong
+  type and E0382 for a value moved twice, each on the argument in the
+  mark. A parameter the list leaves out may be written as any pattern,
+  and one that nothing reads is rustc's `unused_variables` warning, as in
+  a hand-written method. On a struct, a `Self` parameter the list names
+  is the other value's field and one it leaves out is not looked at; a
+  method without a receiver takes the list too.
+- Three new limits, each one sentence on the argument: a name that is no
+  parameter of the method, which ends with "did you mean", the method's
+  parameters, a note that the name is bound inside a pattern, or that
+  the method has none to hand on; `self`, which is the receiver every arm
+  makes the call on; and an expression, whose sentence names the way
+  around it, a method written without a mark that computes the value and
+  passes it to the marked one as a parameter.
+- The sentence for a body under `*` that holds more than its
+  `match self` now spells the mark with its list when the mark has one,
+  as in `#[dispatch(*, call = describe(verbose))]`.
+- `call` beside `field` or `value`, and `call` in a partial impl block,
+  are the errors they were, in either form.
+- `docs/inherent-methods.md`, `docs/options.md`, `docs/limits.md`,
+  `docs/troubleshooting.md`, `docs/structs.md`,
+  `docs/partial-impl-blocks.md`, `docs/glossary.md` and the crate docs
+  describe the form, its limits and what rustc says about the call.
+  `docs/decisions/a-call-hands-on-the-parameters-it-names.md` records the
+  choice, the forms not chosen and the conditions that reopen it.
+
 ## 0.10.2 - 2026-12-09
 
 A trait's items may now carry seven distinct `#[cfg]` predicates, up from
