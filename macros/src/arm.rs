@@ -449,9 +449,11 @@ impl MethodPlan {
     /// build where no other arm is left nothing else uses them, and the
     /// lint about them would stand beside that error. A `Self` argument
     /// matched beside the receiver is read by the `match` itself, and one
-    /// taken by value was moved into it, so the arm reads the others. The
-    /// arm is under its variant's `cfg`, so a build without the variant
-    /// has none of this.
+    /// taken by value was moved into it, so the arm reads the others. It
+    /// reads the parameters a call written in full leaves out as well: an
+    /// arm of the method's own may read one in some builds only, and the
+    /// error is to stand alone in every build. The arm is under its
+    /// variant's `cfg`, so a build without the variant has none of this.
     pub(crate) fn standing_in(&self, site: Site) -> TokenStream2 {
         let arguments: Vec<&Ident> = self
             .arguments
@@ -459,6 +461,7 @@ impl MethodPlan {
             .enumerate()
             .filter(|(index, _)| !self.same_variant.iter().any(|(same, _)| same == index))
             .map(|(_, argument)| argument)
+            .chain(&self.kept)
             .collect();
         if arguments.is_empty() {
             return quote_spanned!(*site => ::core::unreachable!());
@@ -514,8 +517,9 @@ impl MethodPlan {
         quote_spanned! { *site => (#own, #(#same),*) }
     }
 
-    /// Returns the arguments handed to `target`'s method: each binding as it
-    /// is, or the payload of a same-variant argument.
+    /// Returns the arguments handed to `target`'s method, in the call's
+    /// order: each binding as it is, or the payload of a same-variant
+    /// argument.
     fn call_arguments(&self, target: &Target, site: Site) -> Vec<TokenStream2> {
         self.arguments
             .iter()

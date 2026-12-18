@@ -1303,11 +1303,87 @@ impl TraitMark {
     }
 }
 
+/// The call a forwarding arm makes on its target: `call = name`, the
+/// method under another name, or `call = name(a, b)`, the call written in
+/// full.
+pub(crate) struct Call {
+    /// The method the arm calls.
+    pub(crate) name: Ident,
+    /// What the call is handed after the receiver, where the option writes
+    /// the call in full: parameters of the marked method by name, in the
+    /// call's own order. Without the list the call is handed every
+    /// parameter, in the method's order.
+    pub(crate) arguments: Option<Vec<Ident>>,
+}
+
+impl Call {
+    /// Returns the option's value as it is written, `name` or
+    /// `name(a, b)`, for a sentence that spells the mark.
+    pub(crate) fn spelled(&self) -> String {
+        let name = &self.name;
+        match &self.arguments {
+            None => name.to_string(),
+            Some(arguments) => {
+                let arguments: Vec<String> = arguments.iter().map(Ident::to_string).collect();
+                format!("{name}({})", arguments.join(", "))
+            }
+        }
+    }
+}
+
+impl Parse for Call {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let name: Ident = input.parse()?;
+        if !input.peek(syn::token::Paren) {
+            return Ok(Call {
+                name,
+                arguments: None,
+            });
+        }
+        let content;
+        parenthesized!(content in input);
+        let arguments = Punctuated::<Expr, Token![,]>::parse_terminated(&content)?
+            .into_iter()
+            .map(|argument| handed_parameter(argument, &name))
+            .collect::<Result<_>>()?;
+        Ok(Call {
+            name,
+            arguments: Some(arguments),
+        })
+    }
+}
+
+/// Returns the parameter an argument of `call = name(..)` names. The call
+/// is handed parameters of the marked method and nothing else: one list
+/// serves every forwarding arm, and a value that is no parameter has a
+/// place to be computed already, the method written without a mark that
+/// calls the marked one. The receiver is the call's own and is not
+/// listed.
+fn handed_parameter(argument: Expr, name: &Ident) -> Result<Ident> {
+    let parameter = match &argument {
+        Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() => path.path.get_ident(),
+        _ => None,
+    };
+    match parameter {
+        Some(parameter) if parameter == "self" => Err(Error::new(
+            parameter.span(),
+            format!("`self` is the receiver, which every arm makes the call on; `call = {name}(..)` lists what the method is handed after it"),
+        )),
+        Some(parameter) => Ok(parameter.clone()),
+        None => Err(Error::new_spanned(
+            &argument,
+            format!("`{}` is not a parameter's name, and `call = {name}(..)` hands on the method's parameters by name; a method written without a mark can compute any other value and pass it to this one as a parameter", spelling::spelled(&argument)),
+        )),
+    }
+}
+
 /// Which variants a method of an impl block forwards to, and how.
 pub(crate) struct ForwardingOptions {
     pub(crate) all: bool,
     pub(crate) variants: Vec<Ident>,
-    pub(crate) call: Option<Ident>,
+    /// `call = name` or `call = name(a, b)`: the call each arm makes, in
+    /// place of the method's own name handed every parameter.
+    pub(crate) call: Option<Call>,
     pub(crate) with: Option<Path>,
     /// The route to the target for this method, over the variants' own.
     pub(crate) via: Option<Route>,
@@ -1447,7 +1523,7 @@ impl ForwardingOptions {
         };
         if let (Some(reads), Some(call)) = (reads, &forwarding.call) {
             return Err(Error::new(
-                call.span(),
+                call.name.span(),
                 format!("{reads} calls no method, so `call` has nothing to name"),
             ));
         }

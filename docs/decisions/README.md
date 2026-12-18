@@ -71,4 +71,6 @@ the planning notes, the note holds the long form and the record names it.
 - [A block may account for every method](a-block-may-account-for-every-method.md)
 - [A borrow a shared pointer cannot lend is a sentence](a-borrow-a-shared-pointer-cannot-lend-is-a-sentence.md)
 - [Under `*`, a method's body holds the enum's own arms](under-star-a-methods-body-holds-the-enums-own-arms.md)
+- [A call hands on the parameters it names](a-call-hands-on-the-parameters-it-names.md),
+  completing the one above
 - [Three pages ship in the crate docs](three-pages-ship-in-the-crate-docs.md)
