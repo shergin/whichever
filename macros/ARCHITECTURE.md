@@ -2226,6 +2226,23 @@ rustc's E0308 on the argument in the mark,
 hold the forms that forward. `benchmarks/` gains the `wider` bench: the
 hand, the attribute and the two-method composition, with its second
 method inlined and out of line.
+The conformance matrix takes two values of `callee`, `listed` and
+`reordered`, under which the method takes a parameter the law follows to
+whoever reads it, and three zones; it agrees on 84748 cells where it held
+82126, with no line of `conformance/known.tsv` added or deleted. The three
+sentences judge the mark's own tokens and stay with `tests/ui`, as a mark
+that does not parse does. Two mutants found text this stage reworded and
+were written again, `empty-enum-arguments-left-unused` and
+`renamed-call-ignored`. Three are new and killed, `call-list-ignored`,
+`call-list-in-the-methods-order` and
+`struct-argument-in-a-call-handed-as-it-is`, and three are recorded as
+surviving with what the matrix lacks to see them:
+`left-out-parameters-unread-beside-an-error`,
+`empty-enum-kept-parameters-left-unused` and
+`argument-reported-off-the-mark`. A combination the new zones were the
+first to select, a wildcard arm beside a `Self` return a lift cannot
+wrap, reports the signature's sentence alone; the model takes that
+reading and `conformance/README.md` marks it as an open question.
 
 - The generated impl is the one a careful hand writes: a `match`, one fully
   qualified call per arm, `#[inline]`, no conversion unless an option asks
