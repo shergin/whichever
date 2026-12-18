@@ -226,8 +226,9 @@ arm in the body".
 struct MethodPlan {               // read off the signature and the entries once
     receiver: ReceiverKind,       // Value(Access) | Boxed | Pinned(Borrow) | Shared(SharedPointer)
     self_token: Token![self],     // reused, so the `match` shares its hygiene
-    arguments: Vec<Ident>,        // the bindings after the receiver
-    same_variant: Vec<(usize, Access)>, // the `Self` arguments, matched beside the receiver
+    arguments: Vec<Ident>,        // what the call is handed after the receiver, in the call's order
+    kept: Vec<Ident>,             // the names of the parameters a call written in full leaves out
+    same_variant: Vec<(usize, Access)>, // the `Self` arguments, matched beside the receiver, by index in `arguments`
     turbofish: Option<Vec<Ident>>,      // the generics a call spells out when inference could not
     conversion: Conversion,
     future: Option<FutureShape>,  // Opaque | Boxed(path): the `async move` block the arms sit in
@@ -359,7 +360,24 @@ scrutinee, as a hand leaves it. `MethodPlan::standing_in` is the result of
 an arm that only keeps the `match` exhaustive beside a variant's own error,
 and reads the arguments the `match` does not hold, so that no lint about
 them stands beside that error: a `Self` argument is read by the scrutinee,
-and one taken by value was moved into it, so the arm reads the others. Every token the engine writes carries the context's `Site`, the
+and one taken by value was moved into it, so the arm reads the others, the
+`kept` ones included.
+The plan's `arguments` are the call's, not the signature's. Without a list
+they are every parameter in the method's order, bound by `bind`. Under an
+inherent mark's `call = name(a, b)`, the call written in full,
+`Handed::read` reads the list against the parameters: each argument is the
+identifier of the parameter it names, so that it resolves as the parameter
+does, located where the mark names it, so that rustc's E0308, E0061 or
+E0382 about the call lands on the argument in the attribute. The list is
+not checked beyond its names: an order, a repeat and an empty list are the
+call a hand may write, and rustc judges it. `same_variant` indexes the
+call's arguments, so a struct's `Self` parameter is matched beside the
+receiver where the call names it and is left alone where it does not. A
+parameter no argument names is never bound: it may be any pattern, and
+`shape::bindings` gives `kept` the names it binds, which only
+`standing_in` and `allow_unused_when_empty` read. `forward_associated`
+reads the list the same way for a struct's function without a receiver.
+The turbofish is decided by the whole signature either way. Every token the engine writes carries the context's `Site`, the
 subject's or the method's own span, the generated bindings and a
 turbofish's angle brackets included: a proc macro's call site inside a
 carrier's expansion is the trait's attribute, which may be in another
@@ -675,7 +693,13 @@ and on a variant or a variant's field it gets the unknown-option sentence
 any other trait name gets there, naming its first segment. A method's mark is a `ForwardingOptions` in an
 inherent block and a `TraitMark` in a partial block: `default`, or the
 variants and `via`, with the inherent options `call`, `with`, `field` and
-`value` refused; both are read in the subject's `Words`, since the carrier
+`value` refused. `call` is a `Call`: the method's name and, where the
+option writes the call in full, `call = name(a, b)`, its arguments. The
+grammar reads each argument as an expression and keeps a lone identifier,
+so that `self` and any other expression get a sentence of their own on
+the argument (`handed_parameter`) instead of a parse error; whether an
+identifier names a parameter is the engine's to say, which holds the
+signature. Both marks are read in the subject's `Words`, since the carrier
 has brought the subject by then, so a struct's bare mark asks for its
 field. `method_mismatch` reads a trait method's `mismatch = ..`
 and `DispatchableOptions` a trait's `remote` and `name`.
@@ -2158,7 +2182,31 @@ items, so the fix has no mutant: a witness would take a new value of the
 trait's declaration, the macro's sentence as a limit with an anchor in
 the trait, and a zone with the marks and entries for no method.
 
-## 5. Invariants every stage keeps
+### Stage 42: a call written in full
+
+Status: landed on 2026-12-17, unreleased, on the branch
+`call-written-in-full`, with the record "A call hands on the parameters it
+names", which completes "Under `*`, a method's body holds the enum's own
+arms" (#79). An inherent mark described every part of its arm but the
+arguments, so an enum's method could not take more than its payloads'
+method does, and the one surveyed method that does, an engine's call per
+node whose three source variants are answered from two more parameters,
+stayed 24 arms written out. `call` is a `Call` in `options.rs`, a name
+and, for `call = name(a, b)`, its arguments; `handed_parameter` keeps an
+argument that is a lone identifier and gives `self` and any other
+expression its sentence. `Handed::read` in `forwarding.rs` reads the list
+against the signature, with the sentence for a name that is no parameter
+and its four endings (the closest name, a name a pattern binds, the
+parameters there are, none), and `MethodPlan::read` and
+`forward_associated` plan the call over it, as section 3.2 says: the
+plan's `arguments` are the call's, located where the mark names them,
+`same_variant` indexes them, and `kept` holds the names the call leaves
+out, which `standing_in` and `allow_unused_when_empty` read.
+`shape::bindings` gives the names a pattern binds, and `standing_alone` in
+`marked.rs` reads them where it skipped a parameter written as a pattern,
+which a marked method could not have before. `OwnArms::read` takes the
+call as the mark spells it, so the sentence about a body under `*` that is
+more than its `match self` names the mark with its list.
 
 - The generated impl is the one a careful hand writes: a `match`, one fully
   qualified call per arm, `#[inline]`, no conversion unless an option asks
