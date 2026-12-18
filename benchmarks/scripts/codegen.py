@@ -3,7 +3,8 @@
 
 Compiles `examples/codegen.rs` to assembly, cuts out the exported probe
 functions (one per subject, family, variant count and method, each calling
-the subject's method once from a crate that is not the enum's own) and
+the subject's method once from a crate that is not the enum's own, and one
+per `wider` subject and variant count calling its `forward`) and
 compares every subject's function with the hand-written one after renaming
 labels and symbols. Two functions that differ only in label numbers and in
 which `<Payload as Trait>::method` symbols they branch to are reported as
@@ -44,9 +45,12 @@ SUBJECTS = [
 FAMILIES = ["trivial", "opaque"]
 VARIANTS = [2, 8, 32]
 METHODS = ["area", "scale"]
+# The `wider` enums: one method, `forward`, at 8 and 32 variants.
+WIDER_SUBJECTS = ["hand", "whichever", "composition"]
+WIDER_VARIANTS = [8, 32]
 
 PROBE = re.compile(
-    r"^_?(?P<subject>[a-z_]+?)__(?P<family>trivial|opaque)__(?P<variants>\d+)__(?P<method>area|scale)$"
+    r"^_?(?P<subject>[a-z_]+?)__(?P<family>trivial|opaque|wider)__(?P<variants>\d+)__(?P<method>area|scale|forward)$"
 )
 # A non-local label defines a function (or data); local labels start with `L`
 # on macOS and `.L` on Linux.
@@ -250,6 +254,18 @@ def main():
                     mark = "*" if entry["identical_to_hand"] else " "
                     cells.append(f"{entry['instructions']:>4}{mark} {entry['shape']:<20}")
                 print(f"{subject:<{width}}  " + "  ".join(cells))
+    print("\nforward, wider enums: instructions / shape (* = identical to hand-written)")
+    print(f"{'subject':<{width}}  " + "  ".join(f"{v:>26}" for v in WIDER_VARIANTS))
+    for subject in WIDER_SUBJECTS:
+        cells = []
+        for variants in WIDER_VARIANTS:
+            entry = results.get(("wider", variants, "forward"), {}).get(subject)
+            if entry is None:
+                cells.append(f"{'-':>26}")
+                continue
+            mark = "*" if entry["identical_to_hand"] else " "
+            cells.append(f"{entry['instructions']:>4}{mark} {entry['shape']:<20}")
+        print(f"{subject:<{width}}  " + "  ".join(cells))
     print(f"\nwrote {args.out / 'results.json'} and one normalised .s per probe")
 
 

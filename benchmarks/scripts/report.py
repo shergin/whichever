@@ -44,7 +44,11 @@ LABELS = {
     "delegate": "delegate",
     "box_dyn": "`Box<dyn Trait>`",
     "monomorphic": "no dispatch (one type)",
+    "composition": "two methods, the second marked",
 }
+# The rows of the `wider` table: the hand, the call written in full, and the
+# composition of two methods it replaces.
+WIDER_SUBJECTS = ["hand", "whichever", "composition"]
 CODEGEN_SUBJECTS = {"dynamic": "box_dyn", "mono": "monomorphic"}
 
 
@@ -191,6 +195,20 @@ def methods_section(groups):
     return f"{body}\n\n95% confidence interval within ±{ci * 100:.1f}% of the median in every cell.\n"
 
 
+def wider_section(groups):
+    group = groups.get("wider")
+    if not group:
+        return ""
+    columns = sorted({c for s in group.values() for c in s}, key=numeric)
+    body, ci = table(group, columns, lambda c: f"{c} variants", rows=WIDER_SUBJECTS)
+    return (
+        "`forward` hands the operands to the operation most variants hold and answers three source variants from two tables it is also handed. "
+        "`whichever` writes it with `call = forward(operands)`; the composition is `forward` written without a mark, calling a marked `compute`. "
+        "`trivial` bodies, `shuffled` layout.\n\n"
+        f"{body}\n\n95% confidence interval within ±{ci * 100:.1f}% of the median in every cell.\n"
+    )
+
+
 def memory_section(groups):
     out = []
     scattered = groups.get("memory/scattered")
@@ -239,6 +257,24 @@ def codegen_section(path):
                         cells.append(f"{probe['instructions']} instr., {probe['shape']}")
                 lines.append(f"| {LABELS.get(subject, subject)} | " + " | ".join(cells) + " |")
             out.append(f"#### `{method}`, `{family}` bodies\n\n" + "\n".join(lines) + "\n")
+    group = by_key.get(("forward", "wider"))
+    if group:
+        variants = sorted({v for s in group.values() for v in s})
+        lines = ["| | " + " | ".join(f"{v} variants" for v in variants) + " |", "| --- |" + " --- |" * len(variants)]
+        for subject in WIDER_SUBJECTS:
+            if subject not in group:
+                continue
+            cells = []
+            for v in variants:
+                probe = group[subject].get(v)
+                if probe is None:
+                    cells.append("")
+                elif subject != "hand" and probe["identical_to_hand"]:
+                    cells.append("identical")
+                else:
+                    cells.append(f"{probe['instructions']} instr., {probe['shape']}")
+            lines.append(f"| {LABELS.get(subject, subject)} | " + " | ".join(cells) + " |")
+        out.append("#### `forward`, a method wider than its payloads'\n\n" + "\n".join(lines) + "\n")
     return "\n".join(out)
 
 
@@ -272,6 +308,9 @@ def main():
     methods = methods_section(groups)
     if methods:
         sections += ["## Method kinds, 8 variants, random layout", "", methods]
+    wider = wider_section(groups)
+    if wider:
+        sections += ["## A method wider than its payloads'", "", wider]
     memory = memory_section(groups)
     if memory:
         sections += ["## Memory", "", memory]

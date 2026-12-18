@@ -1,6 +1,7 @@
 //! A code generation probe. One exported function per subject, family,
 //! variant count and method, each calling the subject's method once from
-//! this crate, so that `scripts/codegen.py` can compile the example to
+//! this crate, and one per `wider` subject and variant count calling its
+//! `forward`, so that `scripts/codegen.py` can compile the example to
 //! assembly and compare every subject's function against the hand-written
 //! one, cross-crate inlining included. Running the example prints the memory
 //! footprint of the types instead.
@@ -61,6 +62,37 @@ probe_subject!(delegation);
 probe_subject!(delegate);
 probe_subject!(dynamic);
 probe_subject!(mono);
+
+macro_rules! probe_wider {
+    ($subject:ident, $vmod:ident, $v:literal, $Any:ident) => {
+        pub mod $vmod {
+            type Subject = ::dispatch_subjects::$subject::wider::$Any;
+
+            #[export_name = concat!(stringify!($subject), "__wider__", stringify!($v), "__forward")]
+            pub extern "Rust" fn forward(
+                item: &Subject,
+                operands: &[u64; 2],
+                parameters: &[u64],
+                inputs: &[u64],
+            ) -> u64 {
+                item.forward(operands, parameters, inputs)
+            }
+        }
+    };
+}
+
+macro_rules! probe_wider_subject {
+    ($module:ident, $subject:ident) => {
+        pub mod $module {
+            probe_wider!($subject, v8, 8, Any8);
+            probe_wider!($subject, v32, 32, Any32);
+        }
+    };
+}
+
+probe_wider_subject!(hand_wider, hand);
+probe_wider_subject!(whichever_wider, whichever);
+probe_wider_subject!(composition_wider, composition);
 
 fn main() {
     println!("payload (two u64):        {:>3} bytes", size_of::<V0>());

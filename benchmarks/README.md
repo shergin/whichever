@@ -84,6 +84,36 @@ The three layouts:
 and times each kind of method: `&self` returning a value, `&mut self`, the
 default-body method and `-> Self`.
 
+**`wider`** times a method wider than its payloads': an enum's method
+that takes more parameters than the method its payloads have. It is the
+shape of an expression engine's node, and it has enums of its own, with
+8 and 32 variants:
+
+- All variants but three hold an operation, one of the 32 payloads.
+  Its `forward(&self, operands)` runs the payload's `area` body over its
+  fields plus the two operands, so the work stays as small as in the
+  `trivial` family and the dispatch dominates.
+- The last three variants are sources, which the enum answers itself:
+  `Leaf` holds its value, and `Parameter` and `Input` each hold a slot
+  in a table of 16 values.
+- The enum's `forward(&self, operands, parameters, inputs)` hands the
+  operands to an operation and reads the two tables for a source.
+
+There are three subjects, and the question is whether the third costs
+more than the first:
+
+- `hand` writes one `match`.
+- `whichever` writes it with `#[dispatch(*, call = forward(operands))]`
+  and the sources' arms in the method's body.
+- `composition` writes it the way `whichever` 0.10 needed: `forward`
+  without a mark, answering the sources and calling a private method
+  marked `#[dispatch(*, call = forward)]` for the rest, whose body has
+  an `unreachable!()` arm for the sources. That is two `match`es a call.
+
+The loop calls `forward` once per element over 64 Ki elements in the
+`shuffled` layout, the mixed collection an engine walks, with the same
+operands and tables for every element.
+
 **`memory`** is where the enum's inline payload matters. It has two parts:
 
 - `scattered` sums over collections of 1 Ki to 4 Mi elements that were
@@ -100,7 +130,8 @@ default-body method and `-> Self`.
 **Generated code.** `scripts/codegen.py` compiles
 [`examples/codegen.rs`](examples/codegen.rs) to assembly. That file has one
 exported function per subject, family, variant count and method, each
-calling the subject's method once. The script then compares every function
+calling the subject's method once, and one per `wider` subject and
+variant count, calling `forward`. The script then compares every function
 with the hand-written one, after renaming labels and symbols. A subject
 whose function is identical to `hand`'s generates the same machine code,
 cross-crate inlining included.
@@ -166,6 +197,15 @@ safe), the vtable methods are the very same
 functions the enums call, and nothing lets the compiler see a box's
 concrete type.
 
+**Every method in `wider` says `#[inline]`.** The attribute carries an
+inherent method's own attributes and adds none. So the `whichever`
+subject writes `#[inline]` on `forward`, as the hand does, and the
+composition writes it on both of its methods. Without it the
+32-variant `forward` stays an out-of-line call from the bench crate,
+and the composition's second method an out-of-line call from the first.
+With it, the only difference left from the hand is the second `match`,
+which is the question.
+
 **Two families, not one.** Any comparison of enum dispatch with a vtable is
 dominated by one question: does the payload method get inlined? Measuring
 both with inlining possible and with it ruled out separates "the compiler
@@ -185,6 +225,7 @@ variations:
 ```bash
 cargo bench -p whichever-benchmarks -- --quick                       # until significance, a few minutes
 cargo bench -p whichever-benchmarks --bench dispatch -- 'dispatch/opaque/shuffled'   # one table
+cargo bench -p whichever-benchmarks --bench wider                    # a method wider than its payloads'
 cargo bench -p whichever-benchmarks -- 'whichever|hand'              # two rows of every table
 cargo bench -p whichever-benchmarks --profile bench-lto              # with fat LTO
 cargo bench -p whichever-benchmarks -- --save-baseline before        # then --baseline before, after a change
@@ -208,7 +249,8 @@ confidence interval of each table, so a noisy run is visible.
 
 `cargo test -p dispatch-subjects` checks, before anything is timed, that
 every subject returns exactly what the hand-written enum returns, for every
-method.
+method, and that both `wider` subjects answer `forward` as the hand's enum
+does, sources included.
 
 ## Reading the results
 
@@ -251,6 +293,12 @@ What the tables show, and why:
   scattered `Box<dyn>` collection pays for memory on every element once
   its heap objects no longer fit in the cache. Building one pays an
   allocation per element.
+- In `wider`, `whichever` and the hand write the same `match`, and the
+  generated-code table says whether they compile to the same
+  instructions. The composition's row is the price of its second
+  `match`. Once both of its methods are inlined, the optimiser may merge
+  the two into one dispatch; the generated-code table shows whether it
+  did, and the timing what is left.
 - `monomorphic` is the floor. The distance from it is the price of having
   a choice at all. Where it reads `<0.01`, the optimiser folded the whole
   loop into a constant.
