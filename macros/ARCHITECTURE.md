@@ -2207,6 +2207,25 @@ out, which `standing_in` and `allow_unused_when_empty` read.
 which a marked method could not have before. `OwnArms::read` takes the
 call as the mark spells it, so the sentence about a body under `*` that is
 more than its `match self` names the mark with its list.
+No golden and no `.stderr` that existed changed. Eleven compile-fail cases
+are new: one per sentence and ending,
+`inherent_call_naming_a_misspelt_parameter`,
+`inherent_call_naming_no_parameter`,
+`inherent_call_naming_a_name_inside_a_pattern`,
+`inherent_call_on_a_method_with_nothing_to_hand_on`,
+`inherent_call_handing_on_self` and
+`inherent_call_handing_on_an_expression`; the sentence about a body with
+its list, `inherent_all_with_code_around_its_match_and_a_call_written_in_full`;
+the older sentences beside a list, `value_with_a_call_written_in_full` and
+`block_method_with_a_call_written_in_full`; a variant's own error standing
+alone beside parameters the call leaves out,
+`inherent_all_with_a_two_field_variant_and_a_call_written_in_full`; and
+rustc's E0308 on the argument in the mark,
+`inherent_call_argument_of_the_wrong_type`. The golden
+`call_written_in_full` and the behaviour module `calls_written_in_full`
+hold the forms that forward. `benchmarks/` gains the `wider` bench: the
+hand, the attribute and the two-method composition, with its second
+method inlined and out of line.
 
 - The generated impl is the one a careful hand writes: a `match`, one fully
   qualified call per arm, `#[inline]`, no conversion unless an option asks
