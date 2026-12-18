@@ -1004,7 +1004,7 @@ call on, so it is not listed.
 - **`self`:** drop it from the list.
 - **An expression:** compute the value in a method written without a
   mark, and pass it to the marked method as a parameter that the list
-  names. That is one more call, which inlines, and no second `match`.
+  names. That is one more call and no second `match`.
   See [`call = name(a, b)`][inherent-methods-call-in-full].
 
 ### E0061, E0308 or E0382 on an argument inside `call = name(..)`
@@ -1015,7 +1015,8 @@ error[E0061]: this method takes 1 argument but 2 arguments were supplied
 
 **What it means.** The call that `call = name(a, b)` writes in full
 hands the payloads' method too many or too few arguments (E0061), one of
-the wrong type (E0308), or one value twice where it is moved (E0382).
+the wrong type (E0308), or one value that is not `Copy` twice, so that it is moved twice
+(E0382). A `Copy` value or a shared reference may be named twice.
 The attribute writes the call as you listed it, and rustc reads it as it
 would the same arm written by hand. It reports the error on the
 argument inside the mark.

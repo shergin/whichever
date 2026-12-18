@@ -1120,8 +1120,8 @@
 //! The same split serves a value that no parameter holds. The plain method
 //! computes it and passes it to the marked one as a parameter, which the
 //! mark hands on with [`call = name(a,
-//! b)`](#call--namea-b-hand-on-the-parameters-you-name): one more call,
-//! which inlines, and no second `match`.
+//! b)`](#call--namea-b-hand-on-the-parameters-you-name): one more call and
+//! no second `match`.
 //!
 //! ### How the call is written
 //!
@@ -1248,8 +1248,10 @@
 //!   parameters in any order, one of them more than once,
 //!   `call = blend(color, color)`, or none, `call = name()`.
 //! - **rustc judges the call**, as it judges a hand-written arm: a wrong
-//!   number of arguments is E0061, a wrong type E0308 and a value moved
-//!   twice E0382, each reported on the argument inside `call = name(..)`.
+//!   number of arguments is E0061, a wrong type E0308 and a value that is
+//!   not `Copy` named twice E0382 (a `Copy` value or a shared reference may
+//!   be named twice), each reported on the argument inside `call =
+//!   name(..)`.
 //! - **A parameter the call leaves out is the method's own.** Your arms
 //!   under `*` read it, or the body does for the variants the method does
 //!   not list. No arm hands it on, so it may be written as any pattern,
@@ -1267,8 +1269,8 @@
 //! - **An argument is a name, not an expression.** The attribute is not a
 //!   place to write code, so `call = describe(!quiet)` is an error. Compute
 //!   the value in a method without a mark and pass it to the marked one as
-//!   a parameter, `self.describe(!quiet, "")`: one more call, which
-//!   inlines, and no second `match`.
+//!   a parameter, `self.describe(!quiet, "")`: one more call and no
+//!   second `match`.
 //! - **`call = name` without parentheses keeps its meaning**, every
 //!   parameter in the method's order, and a mark without `call` is that
 //!   with the method's own name.

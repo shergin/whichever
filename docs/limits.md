@@ -540,8 +540,7 @@ The `#[cfg]` rules for the other items a block cannot read are under
   attribute is not a place to write code, and one list serves every
   arm, so `call = describe(!quiet)` is an error on the argument. Compute
   the value in a method written without a mark, and pass it to the
-  marked one as a parameter: one more call, which inlines, and no second
-  `match`. See
+  marked one as a parameter: one more call and no second `match`. See
   [Code around the `match`](inherent-methods.md#code-around-the-match).
 - **`with` takes the path of a function, not a closure.** `with` calls
   that function on each arm's result. Write a helper function instead,
@@ -938,7 +937,9 @@ wrote. They read as they would on a hand-written impl.
 
 - **E0061, E0308 or E0382 on an argument inside `call = name(..)`**: the
   call the mark writes in full hands the payloads' method too many or
-  too few arguments, one of the wrong type, or one value twice. rustc
+  too few arguments, one of the wrong type, or one value that is not
+  `Copy` twice (a `Copy` value or a shared reference may be named
+  twice). rustc
   judges it as it would the same arm written by hand. A parameter the
   call leaves out and nothing reads gets rustc's `unused_variables`
   warning, also as by hand.

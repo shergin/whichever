@@ -492,7 +492,8 @@ mark does not list, so the method may take more than the payloads'
 method does. The receiver is not listed, and an argument is a name, not
 an expression. rustc judges the call as it would a hand-written arm,
 on the argument in the mark: E0061 for a wrong count, E0308 for a wrong
-type, E0382 for a value moved twice.
+type, E0382 for a value that is not `Copy` named twice (a `Copy` value
+or a shared reference may be).
 
 `call` makes no sense beside `field` or `value`, which make no call, and
 is an error there. In a [partial impl block](partial-impl-blocks.md),

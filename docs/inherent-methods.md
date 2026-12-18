@@ -204,7 +204,7 @@ The same split serves a value that no parameter holds, such as one
 computed from two parameters. The plain method computes it and passes it
 to the marked one as a parameter, and the marked one hands it on with
 [`call = name(a, b)`](#call--namea-b-hand-on-the-parameters-you-name).
-That costs one more call, which inlines, and no second `match`.
+That costs one more call and no second `match`.
 
 A trait method works the same way: write it in full in a
 [partial impl block](partial-impl-blocks.md#call-the-payloads-from-a-method-you-wrote),
@@ -342,8 +342,9 @@ own, and only the `Empty` arm reads it.
   `call = blend(color, color)`, or none at all, `call = name()`.
 - **rustc judges the call.** The attribute writes the call as you wrote
   it, so rustc reads it as it reads a hand-written arm. A wrong number of
-  arguments is E0061, a wrong type E0308, and a value moved twice E0382.
-  Each is reported on the argument inside `call = name(..)`, where you
+  arguments is E0061, a wrong type E0308, and a value that is not `Copy`
+  handed on twice E0382; a `Copy` value or a shared reference, as in
+  `call = blend(color, color)`, may be named twice. Each is reported on the argument inside `call = name(..)`, where you
   named it.
 - **A parameter the call leaves out is the method's own.** Your arms
   under `*` read it, or the body does, for the variants the method does
@@ -371,7 +372,7 @@ own, and only the `Empty` arm reads it.
   }
   ```
 
-  That costs one more call, which inlines, and no second `match`.
+  That costs one more call and no second `match`.
 - **`call = name` without parentheses keeps its meaning**: the method
   under another name, handed every parameter in the method's order. A
   mark without `call` is the same, with the method's own name.

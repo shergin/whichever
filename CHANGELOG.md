@@ -22,7 +22,7 @@ compiled before changes meaning.
   of the marked method by name, in any order, one of them more than once
   or none, `call = name()`. One list serves every forwarding arm. rustc
   judges the call it makes, E0061 for a wrong count, E0308 for a wrong
-  type and E0382 for a value moved twice, each on the argument in the
+  type and E0382 for a value that is not `Copy` named twice, each on the argument in the
   mark. A parameter the list leaves out may be written as any pattern,
   and one that nothing reads is rustc's `unused_variables` warning, as in
   a hand-written method. On a struct, a `Self` parameter the list names
