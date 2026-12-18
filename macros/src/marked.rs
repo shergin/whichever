@@ -9,13 +9,13 @@ use quote::quote_spanned;
 use syn::parse::{Parse, ParseStream};
 use syn::{
     parse_quote_spanned, Attribute, Block, Error, Expr, FnArg, Ident, ImplItem, ImplItemFn,
-    ItemImpl, Meta, Pat, Result, Signature, Stmt, Token, Visibility,
+    ItemImpl, Meta, Result, Signature, Stmt, Token, Visibility,
 };
 
 use crate::arm::receiver_scrutinee;
 use crate::options::{self, is_dispatch_attribute, Carries};
 use crate::selection::OwnArms;
-use crate::shape::{classify_receiver, ReceiverKind};
+use crate::shape::{bindings, classify_receiver, ReceiverKind};
 use crate::site::Site;
 
 /// One item of an impl block under `#[dispatch]`.
@@ -199,17 +199,16 @@ pub(crate) fn standing_alone(function: &mut ImplItemFn, mark: &Attribute) {
             });
     // The closing arm reads the arguments, as the arm standing in for a
     // variant's own error does: where the only arm that uses one is
-    // compiled out, the lint about it would stand beside the error.
+    // compiled out, the lint about it would stand beside the error. A
+    // parameter written as a pattern, which a call written in full may
+    // leave to the arms, is read by the names it binds.
     let arguments: Vec<Ident> = function
         .sig
         .inputs
         .iter()
-        .filter_map(|input| match input {
-            FnArg::Typed(argument) => match &*argument.pat {
-                Pat::Ident(binding) => Some(binding.ident.clone()),
-                _ => None,
-            },
-            FnArg::Receiver(_) => None,
+        .flat_map(|input| match input {
+            FnArg::Typed(argument) => bindings(&argument.pat),
+            FnArg::Receiver(_) => vec![],
         })
         .collect();
     let rest: Expr = if arguments.is_empty() {

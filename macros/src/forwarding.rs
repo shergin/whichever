@@ -18,7 +18,6 @@
 use proc_macro2::{Delimiter, Group, Span, TokenStream as TokenStream2, TokenTree};
 use quote::{quote_spanned, ToTokens};
 use syn::spanned::Spanned;
-use syn::visit::Visit;
 use syn::{
     parse_quote_spanned, Block, Error, Expr, FnArg, Ident, Pat, PatIdent, PatType, Path, Receiver,
     Result, ReturnType, Signature, Token,
@@ -29,9 +28,9 @@ use crate::options::{closest, listed, Call, ForwardingOptions, TraitOptions};
 use crate::refusal::{Refusal, WayOut};
 use crate::selection::{check_body, select_targets};
 use crate::shape::{
-    argument_kind, classify_receiver, classify_return, future_output, is_self, place_borrow,
-    takes_self_argument, turbofish, unsupported_receiver, Access, ArgumentKind, Conversion,
-    FutureShape, ReceiverKind, ReturnSite,
+    argument_kind, bindings, classify_receiver, classify_return, future_output, is_self,
+    place_borrow, takes_self_argument, turbofish, unsupported_receiver, Access, ArgumentKind,
+    Conversion, FutureShape, ReceiverKind, ReturnSite,
 };
 use crate::site::Site;
 use crate::spelling;
@@ -751,14 +750,13 @@ impl Handed {
                     .collect();
                 // A name a pattern binds is the likeliest slip of all, and
                 // no other name is closer to what was meant.
-                let mut destructured = Bindings::default();
-                for parameter in parameters {
-                    if named(parameter).is_none() {
-                        destructured.visit_pat(&parameter.pat);
-                    }
-                }
+                let destructured: Vec<Ident> = parameters
+                    .iter()
+                    .filter(|parameter| named(parameter).is_none())
+                    .flat_map(|parameter| bindings(&parameter.pat))
+                    .collect();
                 let hint = match closest(&argument.to_string(), names.iter().map(String::as_str)) {
-                    _ if destructured.0.contains(argument) => format!("`{argument}` is part of one written as a pattern, which has no name of its own"),
+                    _ if destructured.contains(argument) => format!("`{argument}` is part of one written as a pattern, which has no name of its own"),
                     Some(near) => format!("did you mean `{near}`?"),
                     None if names.is_empty() => format!("`{method}` has none to hand on"),
                     None => format!("`{method}` takes {}", listed(&names)),
@@ -775,29 +773,13 @@ impl Handed {
             binding.set_span(binding.span().located_at(argument.span()));
             arguments.push((binding, index));
         }
-        let mut kept = Bindings::default();
-        for (index, parameter) in parameters.iter().enumerate() {
-            if !arguments.iter().any(|(_, named)| *named == index) {
-                kept.visit_pat(&parameter.pat);
-            }
-        }
-        Ok(Handed {
-            arguments,
-            kept: kept.0,
-        })
-    }
-}
-
-/// The identifiers a pattern binds.
-#[derive(Default)]
-struct Bindings(Vec<Ident>);
-
-impl<'ast> Visit<'ast> for Bindings {
-    fn visit_pat_ident(&mut self, pattern: &'ast PatIdent) {
-        self.0.push(pattern.ident.clone());
-        if let Some((_, subpattern)) = &pattern.subpat {
-            self.visit_pat(subpattern);
-        }
+        let kept = parameters
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !arguments.iter().any(|(_, named)| named == index))
+            .flat_map(|(_, parameter)| bindings(&parameter.pat))
+            .collect();
+        Ok(Handed { arguments, kept })
     }
 }
 

@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use quote::ToTokens;
 use syn::visit::Visit;
 use syn::{
-    Error, FnArg, GenericArgument, GenericParam, Ident, Path, PathArguments, PathSegment, Receiver,
-    Result, ReturnType, Signature, Type, TypeParamBound, TypePath,
+    Error, FnArg, GenericArgument, GenericParam, Ident, Pat, PatIdent, Path, PathArguments,
+    PathSegment, Receiver, Result, ReturnType, Signature, Type, TypeParamBound, TypePath,
 };
 
 use crate::options::TraitOptions;
@@ -839,6 +839,28 @@ struct IdentCollector(HashSet<String>);
 impl<'ast> Visit<'ast> for IdentCollector {
     fn visit_ident(&mut self, ident: &'ast Ident) {
         self.0.insert(ident.to_string());
+    }
+}
+
+/// Returns the identifiers `pattern` binds, in the order it writes them:
+/// the one name of a plain parameter, or every name a parameter written
+/// as a pattern takes apart.
+pub(crate) fn bindings(pattern: &Pat) -> Vec<Ident> {
+    let mut bindings = Bindings::default();
+    bindings.visit_pat(pattern);
+    bindings.0
+}
+
+/// The identifiers a pattern binds.
+#[derive(Default)]
+struct Bindings(Vec<Ident>);
+
+impl<'ast> Visit<'ast> for Bindings {
+    fn visit_pat_ident(&mut self, pattern: &'ast PatIdent) {
+        self.0.push(pattern.ident.clone());
+        if let Some((_, subpattern)) = &pattern.subpat {
+            self.visit_pat(subpattern);
+        }
     }
 }
 
