@@ -5,6 +5,8 @@ changes are expected and listed without apology.
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-17
+
 An inherent method can now take parameters that its payloads' method
 does not. `call = name(a, b)` on the method's mark writes the call of
 every forwarding arm in full: `#[dispatch(*, call = describe(verbose))]`
@@ -22,8 +24,9 @@ compiled before changes meaning.
   of the marked method by name, in any order, one of them more than once
   or none, `call = name()`. One list serves every forwarding arm. rustc
   judges the call it makes, E0061 for a wrong count, E0308 for a wrong
-  type and E0382 for a value that is not `Copy` named twice, each on the argument in the
-  mark. A parameter the list leaves out may be written as any pattern,
+  type and E0382 for a value that is not `Copy` named twice, each on the
+  argument in the mark. A parameter the list leaves out may be written as
+  any pattern,
   and one that nothing reads is rustc's `unused_variables` warning, as in
   a hand-written method. On a struct, a `Self` parameter the list names
   is the other value's field and one it leaves out is not looked at; a
@@ -46,6 +49,11 @@ compiled before changes meaning.
   describe the form, its limits and what rustc says about the call.
   `docs/decisions/a-call-hands-on-the-parameters-it-names.md` records the
   choice, the forms not chosen and the conditions that reopen it.
+- `benchmarks/` gains the `wider` bench, a method that takes more than
+  its payloads' method does: the hand, the attribute, whose method
+  compiles to what the hand's does, and the two-method composition with
+  its second method inlined and out of line. Its timings are not in
+  `benchmarks/RESULTS.md` yet.
 
 ## 0.10.2 - 2026-12-09
 

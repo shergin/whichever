@@ -24,7 +24,7 @@ something for them the payloads have no use for. topos at `0c3ad47` has
 it in `Op<Tensor<E>>::forward`, the engine's call per node. 24 variants
 hold an operation whose `forward` takes the operands alone. Three are
 sources, answered from the run's parameter and input slots, which are two
-more parameters. The same block forwards five other methods with
+more parameters. Its blocks forward five other methods with
 `#[dispatch(*)]`; `forward` stayed 24 arms written out, because under `*`
 each arm handed on all three arguments and rustc answered every payload
 with E0061.
@@ -35,10 +35,12 @@ which then needs arms for the sources that say `unreachable!()`. That is
 two `match`es in the source, a wildcard arm and a panic no hand writes.
 Whether the two become one dispatch is the optimizer's decision. It rests
 on the second method being inlined into the first, which nothing in the
-source shows. The suite times both outcomes against the one `match`
-([benchmarks/RESULTS.md](../../benchmarks/RESULTS.md), "A method wider
-than its payloads'"), and topos's own benchmark of its run loop had the
-composition slower until `compute` was marked `#[inline(always)]` (#79).
+source shows. The suite's `wider` bench holds both outcomes beside the one
+`match` ([benchmarks/README.md](../../benchmarks/README.md)): with both
+methods inlined the composition compiles to one dispatch, and with the
+second out of line it is a call with the second dispatch inside. topos's
+own benchmark of its run loop had the composition slower until `compute`
+was marked `#[inline(always)]` (#79).
 
 Earlier surveys met nearby shapes and called them not dispatch, and they
 stay so. rsipstack 0.8.5's `send` and `serve_loop` and uucore's
@@ -98,10 +100,12 @@ mark without `call` is that with the method's own name.
   method expands to the `match` topos wrote by hand, the 24 forwarding
   arms in the enum's order and then the three arms as written, and its
   tests pass over it (the probe of 2026-12-17).
-- The benchmark subject above: the attribute's method compiles to what
-  the hand's does, and the composition is timed with its second method
-  inlined and out of line, each checked against the hand before anything
-  is timed.
+- The `wider` bench: the attribute's method compiles to what the hand's
+  does at 8 and at 32 variants (`benchmarks/scripts/codegen.py`), and the
+  composition is there with its second method inlined and out of line,
+  each checked against the hand before anything is timed. Its timings
+  join `benchmarks/RESULTS.md` with the next run of the suite on an idle
+  machine.
 - The probes of 2026-12-17: an argument of the wrong type, one too many
   and a `String` handed on twice each get rustc's error on the argument
   in the attribute; a variant with two fields under `*` gets its sentence
