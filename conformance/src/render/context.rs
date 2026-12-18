@@ -15,7 +15,7 @@ use crate::model::returns::{Associated, FutureKind, Node};
 use crate::model::stack::{StackDescriptor, OTHER};
 use crate::model::target::{Form, Pointer, Storage, TargetDescriptor};
 use crate::model::{
-    Anchor, Callee, Lift, OwnArm, Owner, Receiver, Slot, SlotVariant, Target, Verdict,
+    Anchor, Callee, Lift, OwnArm, Owner, Parameter, Receiver, Slot, SlotVariant, Target, Verdict,
 };
 
 use super::writer::Writer;
@@ -51,6 +51,10 @@ pub const LABEL: u64 = 7;
 /// The arguments the law calls the method with: one even, one odd, so an
 /// `Option` or a `Result` answer takes both branches.
 pub const SAMPLES: [u64; 2] = [2, 3];
+
+/// The `spare` the law hands an inherent method whose call is written in
+/// full, told apart from every sample of `x`.
+pub const SPARE: u64 = 70;
 
 /// The cell's descriptors.
 #[derive(Clone, Debug)]
@@ -582,7 +586,12 @@ impl Context {
     pub fn callee_name(&self) -> &'static str {
         match self.cell.callee {
             Callee::Renamed => "answer",
-            Callee::Method | Callee::Value | Callee::Field | Callee::Borrowing => "m",
+            Callee::Method
+            | Callee::Value
+            | Callee::Field
+            | Callee::Borrowing
+            | Callee::Listed
+            | Callee::Reordered => "m",
         }
     }
 
@@ -705,6 +714,12 @@ impl Context {
         // this build is never type-checked, and answers what names nothing
         // the cell imports only for it.
         let compiled_out = slot.cfg == Some("any()") || arm.cfg == Some("any()");
+        // An arm in no build keeps nothing, which would leave `support`
+        // unused where nothing else names it.
+        let unused = match compiled_out {
+            true => self.reads(Site::Inherent, self.hands_the_enum()),
+            false => unused,
+        };
         let answer = match (compiled_out, reads) {
             (true, _) => String::from("::core::unreachable!()"),
             (false, true) => String::from("label.clone()"),
@@ -716,11 +731,19 @@ impl Context {
     /// Returns the options an inherent method's `#[dispatch(..)]` takes
     /// after the variants it names.
     pub fn inherent_options(&self) -> String {
-        let callee = match self.cell.callee {
-            Callee::Method | Callee::Borrowing => "",
-            Callee::Renamed => ", call = answer",
-            Callee::Value => ", value",
-            Callee::Field => ", field = state",
+        let listed = self.cell.callee.listed(self.argument.kind.is_some());
+        let callee = match (self.cell.callee, listed) {
+            (_, Some(listed)) => {
+                let names: Vec<&str> = listed.iter().map(|parameter| parameter.name()).collect();
+                format!(", call = m({})", names.join(", "))
+            }
+            (Callee::Method | Callee::Borrowing, None) => String::new(),
+            (Callee::Renamed, None) => String::from(", call = answer"),
+            (Callee::Value, None) => String::from(", value"),
+            (Callee::Field, None) => String::from(", field = state"),
+            (Callee::Listed | Callee::Reordered, None) => {
+                unreachable!("a call written in full lists its parameters")
+            }
         };
         let lift = match self.cell.lift {
             Lift::Bare => "",
@@ -820,26 +843,50 @@ impl Context {
         }
         text.push('(');
         text.push_str(receiver);
-        if let Some(argument) = argument {
-            text.push_str(", other: ");
-            text.push_str(&argument);
+        // The subject's inherent method takes its parameters in its own
+        // order; a payload's method takes what the call hands it, in the
+        // call's order where the mark writes the call in full.
+        let mut taken = vec![Parameter::Other, Parameter::X, Parameter::Spare];
+        if site == Site::Payload {
+            taken = self.cell.callee.handed(true, true);
         }
-        if self.takes_x() {
-            let name = match site {
-                Site::Trait | Site::Impl => self.parameter(),
-                Site::Inherent | Site::Payload => "x",
-            };
-            // The trait names the argument's type as its home spells it, and
-            // an impl by the alias its module imports.
-            let ty = match (site, self.home.argument) {
-                (Site::Trait, _) if self.generics.projected => self.generics.projection,
-                (Site::Trait, argument) => argument,
-                (Site::Impl, "u64") | (Site::Inherent | Site::Payload, _) => "u64",
-                (Site::Impl, _) => "support::Count",
-            };
-            match self.qualifier.generic {
-                Some(Generic::Fixed) => text.push_str(&format!(", {name}: {fixed}")),
-                Some(Generic::Turbofish) | None => text.push_str(&format!(", {name}: {ty}")),
+        let spare = site == Site::Inherent || site == Site::Payload;
+        for parameter in taken {
+            match parameter {
+                Parameter::Other => {
+                    if let Some(argument) = &argument {
+                        text.push_str(", other: ");
+                        text.push_str(argument);
+                    }
+                }
+                Parameter::X => {
+                    if !self.takes_x() {
+                        continue;
+                    }
+                    let name = match site {
+                        Site::Trait | Site::Impl => self.parameter(),
+                        Site::Inherent | Site::Payload => "x",
+                    };
+                    // The trait names the argument's type as its home spells
+                    // it, and an impl by the alias its module imports.
+                    let ty = match (site, self.home.argument) {
+                        (Site::Trait, _) if self.generics.projected => self.generics.projection,
+                        (Site::Trait, argument) => argument,
+                        (Site::Impl, "u64") | (Site::Inherent | Site::Payload, _) => "u64",
+                        (Site::Impl, _) => "support::Count",
+                    };
+                    match self.qualifier.generic {
+                        Some(Generic::Fixed) => text.push_str(&format!(", {name}: {fixed}")),
+                        Some(Generic::Turbofish) | None => {
+                            text.push_str(&format!(", {name}: {ty}"))
+                        }
+                    }
+                }
+                Parameter::Spare => {
+                    if spare && self.inherent() && self.cell.callee.spare() {
+                        text.push_str(", spare: u64");
+                    }
+                }
             }
         }
         text.push(')');
@@ -986,8 +1033,25 @@ impl Context {
     /// Returns the statement a written body opens with, so that the
     /// arguments it ignores are used: `x`, by the name `site` gives it,
     /// and the `Self` argument when `with_other`, which a fallback arm
-    /// cannot name since the `match` takes it.
+    /// cannot name since the `match` takes it; and on an inherent method
+    /// that takes `spare` beside a call written in full, `spare`, kept in
+    /// `support` for the law.
     pub fn unused(&self, site: Site, with_other: bool) -> String {
+        if !self.takes_x() {
+            return String::new();
+        }
+        let read = self.reads(site, with_other);
+        // The method's own code keeps `spare`, so that the law sees it
+        // reached the arm that reads it.
+        match site == Site::Inherent && self.inherent() && self.cell.callee.spare() {
+            true => format!("{read} support::keep(spare);"),
+            false => read,
+        }
+    }
+
+    /// Returns the statement that reads the method's `x`, and its `Self`
+    /// argument where `with_other` says, without keeping `spare`.
+    pub fn reads(&self, site: Site, with_other: bool) -> String {
         if !self.takes_x() {
             return String::new();
         }

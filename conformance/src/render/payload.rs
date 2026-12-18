@@ -9,7 +9,7 @@ use crate::model::argument::ArgumentKind;
 use crate::model::qualifier::Generic;
 use crate::model::returns::{Associated, FutureKind, Node};
 use crate::model::stack::OTHER;
-use crate::model::{Callee, Lift, SlotVariant};
+use crate::model::{Callee, Lift, Parameter, SlotVariant};
 
 /// Whether a value is a payload's true answer or the poison an inherent
 /// method answers.
@@ -144,7 +144,7 @@ fn write_payload(writer: &mut Writer, context: &Context, index: usize) {
     writer.close("}");
     writer.blank();
     let callee = context.cell.callee;
-    let calls = matches!(callee, Callee::Method | Callee::Renamed | Callee::Borrowing);
+    let calls = callee.calls();
     if context.inherent() && calls {
         let own = context.payload_side();
         writer.line("/// The method the subject's inherent method forwards to.");
@@ -156,13 +156,23 @@ fn write_payload(writer: &mut Writer, context: &Context, index: usize) {
             "pub {} {{",
             own.signature_with(Site::Payload, own.node, own.callee_name())
         ));
+        // A call that hands `spare` on hands it here, which the law sees.
+        if callee
+            .listed(false)
+            .is_some_and(|listed| listed.contains(&Parameter::Spare))
+        {
+            writer.line("support::keep(spare);");
+        }
         answer_body(writer, &own, index, "x");
         writer.close("}");
     }
     // A poison returning for the subject's lifetime could not name it in
     // the payload; nothing calls it there, since only a place answers so.
     let lent = matches!(context.node, Node::Lent);
-    let own_name = matches!(callee, Callee::Method | Callee::Borrowing);
+    let own_name = matches!(
+        callee,
+        Callee::Method | Callee::Borrowing | Callee::Listed | Callee::Reordered
+    );
     if (!context.inherent() || !own_name) && !lent {
         writer.blank();
         writer.line("/// Answers what no forwarding may: an arm that calls it instead of the");

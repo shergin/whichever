@@ -1,0 +1,15 @@
+file: macros/src/forwarding.rs
+breaks: `call = name(a, b)` writes the call of every forwarding arm in full, handing on the parameters it names and no other, as `docs/decisions/a-call-hands-on-the-parameters-it-names.md` and `docs/inherent-methods.md` say.
+expect: killed
+witness: path=inherent-arms callee=listed
+
+find:
+            Some(Call {
+                name,
+                arguments: Some(call),
+            }) => {
+replace:
+            Some(Call {
+                name,
+                arguments: Some(call),
+            }) if false => {

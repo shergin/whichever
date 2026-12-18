@@ -1,0 +1,9 @@
+file: macros/src/forwarding.rs
+breaks: On a struct, a `Self` parameter a call written in full names is the other value's field, as it is without the list, as `docs/decisions/a-call-hands-on-the-parameters-it-names.md` and `docs/structs.md` say.
+expect: killed
+witness: s0=struct s1=none arg=ref-bare path=inherent callee=reordered
+
+find:
+                        same_variant.push((position, access));
+replace:
+                        let _ = (position, access);

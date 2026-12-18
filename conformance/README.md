@@ -99,6 +99,31 @@ lifts, `support::by_ref` and `support::by_value`, declare their own
 the payload's answer as it is; a lift that does not take what its call
 answers is a rejected cell, refused as the hand's call of it is.
 
+Two more values of `callee` write the call in full, `call = m(..)`
+(`docs/decisions/a-call-hands-on-the-parameters-it-names.md`), and the
+method takes `spare: u64` after `x`. Under `listed` the mark is `call =
+m(x)`, or `call = m(other, x)` beside a `Self` argument, and the payloads'
+method takes no `spare`: it is the method's own, which its body for the
+rest and its arms under `*` read. Under `reordered` the mark names every
+parameter in the reverse of the method's order, `call = m(spare, x)` or
+`call = m(spare, x, other)`, and the payloads' method declares them so.
+The code that reads `spare`, the method's own or a payload's, keeps it in
+`support`; the law hands over a `spare` no sample of `x` equals and reads
+back after each call what was kept: that number where the method's own
+code answered or the call hands it on, and nothing where the call leaves
+it out. An arm that hands on every parameter, or the method's order, shows
+there or as rustc's E0061. On a struct a `Self` the call names is the other
+value's field, as without the list. A `spare` nothing reads in this build
+is rustc's `unused_variables` for the hand as well, the user's own unused
+argument, and the cell is unmodelled unless a sentence about the method
+stands beside it. A call that names nothing or a parameter twice, a
+parameter written as a pattern, a function without a receiver, an argument
+rustc refuses, whose error is on the mark, and the three sentences of the
+list, a name that is no parameter, `self` and an expression, are
+`tests/ui`'s and the behaviour tests': like a mark that does not parse,
+they judge the mark's own tokens, which the model writes only as a list of
+its parameters.
+
 The `item` axis is the attributes on the trait's method: a `#[cfg]` that
 holds or does not, `#[deprecated]`, an `#[allow]` of a lint its signature
 trips, and its own `#[inline(..)]`, which on a required method is its
@@ -504,7 +529,9 @@ wildcard arm beside them; a body that is no `match`; or the arms of
 `answered` behind a statement, `if false { return .. }`, a body with code
 before its `match self`, which is the sentence of
 `inherent_all_with_code_around_its_match` alone on either path, the method
-written with the sentence as its body. An arm answers the
+written with the sentence as its body. Beside a return a lift cannot
+wrap, whose sentence keeps the method as written, the arms are not read,
+so a wildcard arm is no sentence there. An arm answers the
 constant a body for the rest answers, so the law tells it from the
 payload's, and the arm of a variant of two fields reads its label where the
 method answers a number. The hand writes the forwarding arms in the enum's

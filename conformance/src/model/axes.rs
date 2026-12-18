@@ -504,6 +504,18 @@ axis! {
         /// enum over `&'a T` forwarding `fn base(self) -> &'a Base` to
         /// `T::base(&self)`).
         Borrowing = "borrowing",
+        /// The payload's own method of the same name, its call written in
+        /// full, `call = m(x)`, `call = m(other, x)` beside a `Self`
+        /// argument: the method takes `spare: u64` after `x`, which the
+        /// call leaves out, so the payloads' method does not take it and
+        /// the method's own arms or its body read it (the topos survey:
+        /// `Op::forward` hands the operations its operands alone).
+        Listed = "listed",
+        /// The same method, its call written in full in an order of its
+        /// own, `call = m(spare, x)`, `call = m(spare, x, other)` beside a
+        /// `Self` argument: every parameter named, the reverse of the
+        /// method's order, which the payloads' method declares.
+        Reordered = "reordered",
     }
 }
 
@@ -822,5 +834,99 @@ impl Cfg {
             (Cfg::SecondOff, 1) | (Cfg::FirstOff, 0) | (Cfg::EveryOff, _) => Some("any()"),
             (Cfg::SecondOn | Cfg::SecondOff | Cfg::FirstOff, _) => None,
         }
+    }
+}
+
+/// A parameter of an inherent method after its receiver, as a call
+/// written in full names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parameter {
+    /// The `Self` argument, `other`.
+    Other,
+    /// The number the payloads' answer is made from, `x`.
+    X,
+    /// The number the payloads' method does not take, `spare`.
+    Spare,
+}
+
+impl Parameter {
+    /// Returns the parameter's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Parameter::Other => "other",
+            Parameter::X => "x",
+            Parameter::Spare => "spare",
+        }
+    }
+}
+
+impl Callee {
+    /// Returns whether the arm calls the payload's method, rather than
+    /// reading the target or a field of it.
+    pub fn calls(self) -> bool {
+        match self {
+            Callee::Method
+            | Callee::Renamed
+            | Callee::Borrowing
+            | Callee::Listed
+            | Callee::Reordered => true,
+            Callee::Value | Callee::Field => false,
+        }
+    }
+
+    /// Returns whether the method takes `spare` after `x`: a call written
+    /// in full names its parameters, so the method may take one more.
+    pub fn spare(self) -> bool {
+        match self {
+            Callee::Listed | Callee::Reordered => true,
+            Callee::Method
+            | Callee::Renamed
+            | Callee::Borrowing
+            | Callee::Value
+            | Callee::Field => false,
+        }
+    }
+
+    /// Returns whether the call leaves out a parameter of the method,
+    /// `spare`, which is then the method's own.
+    pub fn leaves_out(self) -> bool {
+        self == Callee::Listed
+    }
+
+    /// Returns the parameters a call written in full names, in its order,
+    /// where the method takes a `Self` argument as `other` says; `None`
+    /// where the call is not written in full and hands on every parameter
+    /// in the method's order.
+    pub fn listed(self, other: bool) -> Option<Vec<Parameter>> {
+        let mut parameters = match self {
+            Callee::Listed => vec![Parameter::Other, Parameter::X],
+            Callee::Reordered => vec![Parameter::Spare, Parameter::X, Parameter::Other],
+            Callee::Method
+            | Callee::Renamed
+            | Callee::Borrowing
+            | Callee::Value
+            | Callee::Field => return None,
+        };
+        if !other {
+            parameters.retain(|parameter| *parameter != Parameter::Other);
+        }
+        Some(parameters)
+    }
+
+    /// Returns the parameters the payloads' method takes after its
+    /// receiver, in its order: the call's where it is written in full, and
+    /// the method's otherwise, `x` where the method takes it.
+    pub fn handed(self, other: bool, x: bool) -> Vec<Parameter> {
+        if let Some(listed) = self.listed(other) {
+            return listed;
+        }
+        let mut parameters = Vec::new();
+        if other {
+            parameters.push(Parameter::Other);
+        }
+        if x {
+            parameters.push(Parameter::X);
+        }
+        parameters
     }
 }

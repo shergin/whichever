@@ -230,6 +230,22 @@ pub fn verdict(cell: &Cell) -> Verdict {
         expected
             .retain(|expected| expected.limit.replaces_method() || !expected.limit.is_of_method());
     }
+    // "A parameter the call does not name is the method's own [..]. One
+    // that nothing reads is rustc's `unused_variables`, as in the hand's
+    // method" (docs/decisions/a-call-hands-on-the-parameters-it-names.md):
+    // the user's own unused argument, which no passing cell predicts.
+    // Beside a sentence about the method, "the arm that only keeps a
+    // `match` exhaustive beside a variant's own error reads every
+    // parameter, named by the call or not", or the method is its sentence,
+    // so the parameter is read there.
+    let of_method = expected
+        .iter()
+        .any(|expected| expected.limit.is_of_method());
+    if inherent && cell.callee.leaves_out() && !reads_left_out(cell) && !of_method {
+        return Verdict::Unmodelled(
+            "a parameter the call leaves out that nothing reads, the user's own unused argument",
+        );
+    }
     if !expected.is_empty() {
         // A method that cannot be forwarded is written with its sentence as
         // its body (macros/ARCHITECTURE.md 3.8), so a sentence on `m`
@@ -255,6 +271,29 @@ pub fn verdict(cell: &Cell) -> Verdict {
         };
     }
     Verdict::Pass
+}
+
+/// Returns whether the method's own code reads, in this build, a parameter
+/// its call leaves out: a body for the variants its mark does not name, or
+/// under `*` a body that is no `match`, a statement before its `match`, a
+/// wildcard arm or an arm of its own that is compiled; a method in no
+/// build reads nothing and needs nothing read.
+fn reads_left_out(cell: &Cell) -> bool {
+    if !cell.method_present() {
+        return true;
+    }
+    match cell.path_descriptor().form {
+        PathForm::First => true,
+        PathForm::Arms => {
+            let whole = matches!(cell.arms, Arms::Unmatched | Arms::Preceded | Arms::Wildcard);
+            let compiled = cell
+                .own_arms()
+                .iter()
+                .any(|arm| arm.cfg != Some("any()") && arm.slot.cfg != Some("any()"));
+            whole || cell.s0.descriptor().is_struct() || compiled
+        }
+        PathForm::Forwarded | PathForm::Default | PathForm::Written => false,
+    }
 }
 
 /// Which forwarded method a rejection concerns.
@@ -1266,7 +1305,12 @@ fn unpredicted(cell: &Cell) -> Option<&'static str> {
         );
         let lent = match cell.callee {
             Callee::Borrowing => cell.s0 == Target::DerefShared,
-            Callee::Method | Callee::Renamed | Callee::Value | Callee::Field => cell
+            Callee::Method
+            | Callee::Renamed
+            | Callee::Listed
+            | Callee::Reordered
+            | Callee::Value
+            | Callee::Field => cell
                 .live_slots()
                 .iter()
                 .all(|(_, target, _)| *target == Target::DerefShared),
@@ -1737,7 +1781,11 @@ fn unpredicted_callee(cell: &Cell) -> Option<&'static str> {
         return Some("an inherent body for a return type that needs a payload to make");
     }
     match cell.callee {
-        Callee::Method | Callee::Renamed | Callee::Borrowing => {
+        Callee::Method
+        | Callee::Renamed
+        | Callee::Borrowing
+        | Callee::Listed
+        | Callee::Reordered => {
             if let Lifted::Unpredicted(reason) = lifted(cell) {
                 return Some(reason);
             }
@@ -2454,6 +2502,19 @@ fn limits(cell: &Cell) -> Vec<Expected> {
         }
     }
 
+    // Open question: the documents do not order a sentence on the
+    // signature against one on the body's arms. A return a lift cannot
+    // wrap keeps the method as written beside its sentence, and the run
+    // has the arms of that body unread, its wildcard arm not reported,
+    // where a body that is no `match self` or holds a statement before it
+    // is reported before the signature is read; the model takes that
+    // reading.
+    let signature_refused = expected
+        .iter()
+        .any(|expected| expected.limit == Limit::SelfInReturn);
+    if signature_refused {
+        expected.retain(|expected| expected.limit != Limit::ArmNamingNoVariant);
+    }
     expected.sort();
     expected
 }
@@ -2695,10 +2756,7 @@ fn rejections(cell: &Cell) -> Vec<Rejection> {
     }
     // A lift over a call that does not take what the call answers is a
     // type error the hand's call of the same function gets as well.
-    let called = matches!(
-        cell.callee,
-        Callee::Method | Callee::Renamed | Callee::Borrowing
-    );
+    let called = cell.callee.calls();
     if let Lifted::Refused(code, reason) = lifted(cell) {
         if called && forwarded && !live.is_empty() {
             reject(code, reason, Forwarded::Method);
@@ -2843,6 +2901,30 @@ mod tests {
             judged("s0=marked-box-clone"),
             on(Limit::CloneOnOtherPointer, 0)
         );
+    }
+
+    #[test]
+    fn a_parameter_the_call_leaves_out_is_read_or_unmodelled() {
+        let judged = |id: &str| verdict(&Cell::parse(id).expect("an id"));
+        // The method's arms under `*` read it, or its body for the rest.
+        assert_eq!(judged("path=inherent-arms callee=listed"), Verdict::Pass);
+        assert_eq!(judged("path=inherent-some callee=listed"), Verdict::Pass);
+        // Nothing reads it: the user's own unused argument.
+        assert!(matches!(
+            judged("path=inherent callee=listed"),
+            Verdict::Unmodelled(_)
+        ));
+        assert!(matches!(
+            judged("path=inherent-arms callee=listed arms=cfg-off"),
+            Verdict::Unmodelled(_)
+        ));
+        // A call that names every parameter leaves nothing out.
+        assert_eq!(judged("path=inherent callee=reordered"), Verdict::Pass);
+        // Beside a sentence about the method it is read where the error is.
+        assert!(matches!(
+            judged("s1=unit path=inherent callee=listed"),
+            Verdict::Limit(_)
+        ));
     }
 
     #[test]

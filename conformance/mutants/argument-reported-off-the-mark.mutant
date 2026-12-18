@@ -1,0 +1,9 @@
+file: macros/src/forwarding.rs
+breaks: rustc's error about a call written in full, a wrong count, a wrong type or a value moved twice, is reported on the argument where the mark names it, as `docs/decisions/a-call-hands-on-the-parameters-it-names.md` and `docs/troubleshooting.md` say.
+expect: survives
+reason: every call the model writes in full hands the payloads' method what it takes, so no cell holds an argument rustc refuses, which `tests/ui/inherent_call_argument_of_the_wrong_type.rs` pins.
+
+find:
+            binding.set_span(binding.span().located_at(argument.span()));
+replace:
+            binding.set_span(binding.span());

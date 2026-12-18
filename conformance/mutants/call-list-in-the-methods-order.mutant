@@ -1,0 +1,11 @@
+file: macros/src/forwarding.rs
+breaks: The list of `call = name(a, b)` is the call's own, written as a hand writes it in an arm, naming parameters in any order, as `docs/decisions/a-call-hands-on-the-parameters-it-names.md` says.
+expect: killed
+witness: path=inherent callee=reordered
+
+find:
+        Ok(Handed { arguments, kept })
+replace:
+        let mut arguments = arguments;
+        arguments.sort_by_key(|(_, index)| *index);
+        Ok(Handed { arguments, kept })

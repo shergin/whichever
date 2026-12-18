@@ -4,6 +4,6 @@ expect: killed
 witness: s1=none path=block cfg=first-off
 
 find:
-        (self.may_be_empty && !self.arguments.is_empty())
+        (self.may_be_empty && !(self.arguments.is_empty() && self.kept.is_empty()))
 replace:
-        (self.may_be_empty && self.arguments.is_empty())
+        (self.may_be_empty && (self.arguments.is_empty() && self.kept.is_empty()))
