@@ -522,7 +522,26 @@ The `#[cfg]` rules for the other items a block cannot read are under
 - **A forwarded parameter is a plain name.** A pattern, such as
   `(x, y): (u32, u32)`, is an error, because the arm passes each
   parameter on by its name. Take the value as one named parameter,
-  `point: (u32, u32)`.
+  `point: (u32, u32)`. A parameter that
+  [`call = name(a, b)`](inherent-methods.md#call--namea-b-hand-on-the-parameters-you-name)
+  leaves out is not handed on, so it may be a pattern.
+- **`call = name(a, b)` names parameters of the method.** One list is
+  the call of every forwarding arm, so an argument is a parameter the
+  method has, by its name. Any other name is an error on the argument,
+  which ends in one of four ways: "did you mean" a parameter whose name
+  is close; the name is part of a parameter written as a pattern, which
+  has no name of its own to hand on; the method's parameters, listed;
+  or that the method has none to hand on. Name a parameter, or take the
+  value as one named parameter.
+- **`self` is not listed in `call = name(a, b)`.** Every arm makes the
+  call on the payload, and the list is what the call is handed after it.
+  You get an error on `self`. Leave it out.
+- **An argument of `call = name(a, b)` is not an expression.** The
+  attribute is not a place to write code, and one list serves every
+  arm, so `call = describe(!quiet)` is an error on the argument. Compute
+  the value in a method written without a mark, and pass it to the
+  marked one as a parameter: one more call and no second `match`. See
+  [Code around the `match`](inherent-methods.md#code-around-the-match).
 - **`with` takes the path of a function, not a closure.** `with` calls
   that function on each arm's result. Write a helper function instead,
   generic over the result when the payloads' results differ.
@@ -915,6 +934,15 @@ them. These rules decide where and when you see it:
 Most of these errors come from rustc, about the code the attribute
 wrote. They read as they would on a hand-written impl.
 [troubleshooting.md](troubleshooting.md) has a full entry for each:
+
+- **E0061, E0308 or E0382 on an argument inside `call = name(..)`**: the
+  call the mark writes in full hands the payloads' method too many or
+  too few arguments, one of the wrong type, or one value that is not
+  `Copy` twice (a `Copy` value or a shared reference may be named
+  twice). rustc
+  judges it as it would the same arm written by hand. A parameter the
+  call leaves out and nothing reads gets rustc's `unused_variables`
+  warning, also as by hand.
 
 - **"cannot find macro `Shape` in this scope"** at the enum: the trait is
   not marked `#[dispatchable]`, or the trait (which carries the macro) is

@@ -356,3 +356,173 @@ macro_rules! delegate_impl {
         }
     };
 }
+
+/// One enum of a `wider` family, with the strategy's attributes, plus its
+/// adapter. Most variants hold an operation payload; the last three are the
+/// sources `Leaf`, `Parameter` and `Input`, which the enum's `forward`
+/// answers itself from what it is handed beyond the operands. The variant
+/// lists are written out, as in `subject_enum!`.
+macro_rules! wider_enum {
+    ($subject:literal, $forward:ident, { $(#[$attr:meta])* } $E:ident = 8) => {
+        $(#[$attr])*
+        pub enum $E {
+            V0(V0), V1(V1), V2(V2), V3(V3), V4(V4),
+            Leaf(Leaf), Parameter(Slot), Input(Slot),
+        }
+        node_adapter!($subject, $forward, $E = 8 [V0 = 0, V1 = 1, V2 = 2, V3 = 3, V4 = 4]);
+    };
+    ($subject:literal, $forward:ident, { $(#[$attr:meta])* } $E:ident = 32) => {
+        $(#[$attr])*
+        pub enum $E {
+            V0(V0), V1(V1), V2(V2), V3(V3), V4(V4), V5(V5), V6(V6), V7(V7),
+            V8(V8), V9(V9), V10(V10), V11(V11), V12(V12), V13(V13), V14(V14), V15(V15),
+            V16(V16), V17(V17), V18(V18), V19(V19), V20(V20), V21(V21), V22(V22), V23(V23),
+            V24(V24), V25(V25), V26(V26), V27(V27), V28(V28),
+            Leaf(Leaf), Parameter(Slot), Input(Slot),
+        }
+        node_adapter!($subject, $forward, $E = 32 [
+            V0 = 0, V1 = 1, V2 = 2, V3 = 3, V4 = 4, V5 = 5, V6 = 6, V7 = 7,
+            V8 = 8, V9 = 9, V10 = 10, V11 = 11, V12 = 12, V13 = 13, V14 = 14, V15 = 15,
+            V16 = 16, V17 = 17, V18 = 18, V19 = 19, V20 = 20, V21 = 21, V22 = 22, V23 = 23,
+            V24 = 24, V25 = 25, V26 = 26, V27 = 27, V28 = 28,
+        ]);
+    };
+}
+
+/// The `Node` adapter of one `wider` enum, and the enum's `forward`, written
+/// by the strategy's `$forward` callback. The adapter is `#[inline(always)]`,
+/// so the loop sees exactly the strategy's own method.
+macro_rules! node_adapter {
+    (
+        $subject:literal, $forward:ident,
+        $E:ident = $n:literal [ $($V:ident = $i:literal),* $(,)? ]
+    ) => {
+        impl crate::Node for $E {
+            const SUBJECT: &'static str = $subject;
+            const VARIANTS: usize = $n;
+
+            #[inline]
+            fn make(variant: usize, a: u64, b: u64) -> Self {
+                match variant % $n {
+                    $( $i => $E::$V($V::new(a, b)), )*
+                    source if source == $n - 3 => $E::Leaf(Leaf { value: a ^ b }),
+                    source if source == $n - 2 => $E::Parameter(Slot::new(a)),
+                    _ => $E::Input(Slot::new(b)),
+                }
+            }
+
+            #[inline(always)]
+            fn forward(&self, operands: &[u64; 2], parameters: &[u64], inputs: &[u64]) -> u64 {
+                $E::forward(self, operands, parameters, inputs)
+            }
+        }
+
+        $forward!($E, [ $($V),* ]);
+    };
+}
+
+/// A `wider` family: the 8- and 32-variant enums and the `Any8` and `Any32`
+/// aliases. The payloads' operations and the sources are shared by every
+/// family; the strategy is the enum's attributes and the `$forward`
+/// callback that writes the enum's `forward`.
+macro_rules! wider_family {
+    (
+        subject: $subject:literal,
+        forward: $forward:ident,
+        enums [$E8:ident, $E32:ident] { $(#[$eattr:meta])* }
+    ) => {
+        wider_enum!($subject, $forward, { $(#[$eattr])* } $E8 = 8);
+        wider_enum!($subject, $forward, { $(#[$eattr])* } $E32 = 32);
+
+        pub type Any8 = $E8;
+        pub type Any32 = $E32;
+    };
+}
+
+/// The hand-written `forward`: one `match`, a fully qualified call per
+/// operation, and the sources' arms.
+macro_rules! hand_forward {
+    ($E:ident, [ $($V:ident),* ]) => {
+        impl $E {
+            #[inline]
+            pub fn forward(&self, operands: &[u64; 2], parameters: &[u64], inputs: &[u64]) -> u64 {
+                match self {
+                    $( $E::$V(inner) => <$V>::forward(inner, operands), )*
+                    $E::Leaf(leaf) => leaf.value,
+                    $E::Parameter(slot) => parameters[slot.index],
+                    $E::Input(slot) => inputs[slot.index],
+                }
+            }
+        }
+    };
+}
+
+/// `forward` marked with the call written in full: the operations are
+/// handed the operands, and the sources' arms read the other parameters.
+/// The attribute carries an inherent method's own attributes and adds none,
+/// so the method says `#[inline]` as the hand's does; without it the
+/// 32-variant `forward` stays an out-of-line call from another crate.
+macro_rules! whichever_forward {
+    ($E:ident, [ $($V:ident),* ]) => {
+        #[::whichever::dispatch]
+        impl $E {
+            #[dispatch(*, call = forward(operands))]
+            #[inline]
+            pub fn forward(&self, operands: &[u64; 2], parameters: &[u64], inputs: &[u64]) -> u64 {
+                match self {
+                    Self::Leaf(leaf) => leaf.value,
+                    Self::Parameter(slot) => parameters[slot.index],
+                    Self::Input(slot) => inputs[slot.index],
+                }
+            }
+        }
+    };
+}
+
+/// `forward` as it had to be written before `call` took arguments: a method
+/// without a mark answers the sources and calls a marked `compute` for the
+/// rest, which needs an arm for the sources that never runs. Both methods
+/// say `#[inline]`, as the hand's does, so what differs from the hand is the
+/// second `match` and nothing else, and the optimiser is free to merge the
+/// two.
+macro_rules! composition_forward {
+    ($E:ident, [ $($V:ident),* ]) => {
+        composition_methods!($E, { #[inline] });
+    };
+}
+
+/// The same composition with `compute` left without `#[inline]`, as the
+/// 0.10 example writes it: `forward` is inlined into the caller, and
+/// `compute`, with the second `match` inside it, is a call into this crate.
+macro_rules! composition_out_of_line_forward {
+    ($E:ident, [ $($V:ident),* ]) => {
+        composition_methods!($E, {});
+    };
+}
+
+/// The two methods of a composition; `$compute` holds the attributes of the
+/// marked `compute` beside its mark.
+macro_rules! composition_methods {
+    ($E:ident, { $(#[$compute:meta])* }) => {
+        #[::whichever::dispatch]
+        impl $E {
+            #[inline]
+            pub fn forward(&self, operands: &[u64; 2], parameters: &[u64], inputs: &[u64]) -> u64 {
+                match self {
+                    Self::Leaf(leaf) => leaf.value,
+                    Self::Parameter(slot) => parameters[slot.index],
+                    Self::Input(slot) => inputs[slot.index],
+                    operation => operation.compute(operands),
+                }
+            }
+
+            #[dispatch(*, call = forward)]
+            $(#[$compute])*
+            fn compute(&self, operands: &[u64; 2]) -> u64 {
+                match self {
+                    Self::Leaf(_) | Self::Parameter(_) | Self::Input(_) => unreachable!(),
+                }
+            }
+        }
+    };
+}

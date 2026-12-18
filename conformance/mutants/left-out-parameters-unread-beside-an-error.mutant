@@ -1,0 +1,12 @@
+file: macros/src/arm.rs
+breaks: The arm that only keeps a `match` exhaustive beside a variant's own error reads every parameter, named by the call or not, so that the error stands alone in every build, as `docs/decisions/a-call-hands-on-the-parameters-it-names.md` says.
+expect: survives
+reason: an inherent method's arm stands in beside a variant's own error only where the variant's sentence is a `clone` written where it cannot apply, under `self: Rc<Self>` or `self: Arc<Self>`, and the model writes no inherent method under those receivers, which `tests/ui` holds; beside every other sentence the arm is the sentence itself.
+
+find:
+            .map(|(_, argument)| argument)
+            .chain(&self.kept)
+            .collect();
+replace:
+            .map(|(_, argument)| argument)
+            .collect();

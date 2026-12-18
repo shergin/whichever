@@ -9,13 +9,13 @@ use quote::quote_spanned;
 use syn::parse::{Parse, ParseStream};
 use syn::{
     parse_quote_spanned, Attribute, Block, Error, Expr, FnArg, Ident, ImplItem, ImplItemFn,
-    ItemImpl, Meta, Pat, Result, Signature, Stmt, Token, Visibility,
+    ItemImpl, Meta, Result, Signature, Stmt, Token, Visibility,
 };
 
 use crate::arm::receiver_scrutinee;
 use crate::options::{self, is_dispatch_attribute, Carries};
 use crate::selection::OwnArms;
-use crate::shape::{classify_receiver, ReceiverKind};
+use crate::shape::{bindings, classify_receiver, ReceiverKind};
 use crate::site::Site;
 
 /// One item of an impl block under `#[dispatch]`.
@@ -199,17 +199,16 @@ pub(crate) fn standing_alone(function: &mut ImplItemFn, mark: &Attribute) {
             });
     // The closing arm reads the arguments, as the arm standing in for a
     // variant's own error does: where the only arm that uses one is
-    // compiled out, the lint about it would stand beside the error.
+    // compiled out, the lint about it would stand beside the error. A
+    // parameter written as a pattern, which a call written in full may
+    // leave to the arms, is read by the names it binds.
     let arguments: Vec<Ident> = function
         .sig
         .inputs
         .iter()
-        .filter_map(|input| match input {
-            FnArg::Typed(argument) => match &*argument.pat {
-                Pat::Ident(binding) => Some(binding.ident.clone()),
-                _ => None,
-            },
-            FnArg::Receiver(_) => None,
+        .flat_map(|input| match input {
+            FnArg::Typed(argument) => bindings(&argument.pat),
+            FnArg::Receiver(_) => vec![],
         })
         .collect();
     let rest: Expr = if arguments.is_empty() {
@@ -797,6 +796,27 @@ mod tests {
         assert!(
             matches!(kept, Some(ImplItem::Verbatim(_))) && beside.is_none(),
             "a body refused under a mark that does not parse is replaced all the same"
+        );
+    }
+
+    #[test]
+    fn the_closing_arm_reads_the_names_a_pattern_parameter_binds() {
+        let (function, spelled) = standing(parse_quote! {
+            #[dispatch(*, call = forward(operands))]
+            fn forward(&self, operands: &[u32], (scale, bias): (f32, f32), _: u8) -> f32 {
+                match self {
+                    Self::Constant => scale + bias,
+                }
+            }
+        });
+        let [Stmt::Expr(Expr::Match(closed), None)] = function.block.stmts.as_slice() else {
+            panic!("one `match self`: {spelled}");
+        };
+        assert_eq!(closed.arms.len(), 2, "{spelled}");
+        assert_eq!(
+            closed.arms[1].body.to_token_stream().to_string(),
+            "{ let _ = (& operands , & scale , & bias ,) ; :: core :: unreachable ! () }",
+            "every name the parameters bind is read, and a wildcard binds none"
         );
     }
 }

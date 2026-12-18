@@ -4,7 +4,7 @@
 //! leaves the payload in the twin's state. The same body is checked
 //! against the subject and against the hand.
 
-use super::context::{seed, spell, Associates, Context, LABEL, OTHER_SEED, SAMPLES};
+use super::context::{seed, spell, Associates, Context, LABEL, OTHER_SEED, SAMPLES, SPARE};
 use super::payload::answer_type;
 use super::writer::Writer;
 use crate::model::agreement::ItemKind;
@@ -15,7 +15,7 @@ use crate::model::qualifier::Generic;
 use crate::model::returns::Node;
 use crate::model::stack::OTHER;
 use crate::model::target::{Form, Pointer, Step, Storage, TargetDescriptor};
-use crate::model::{Callee, Lift, Slot, SlotVariant, Target};
+use crate::model::{Callee, Lift, Parameter, Slot, SlotVariant, Target};
 
 /// Who gave an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,19 +530,40 @@ fn point(writer: &mut Writer, pointer: Pointer, name: &str, value: String) -> St
 }
 
 /// Returns a call of the method under test on `receiver`, with `other`
-/// when it takes a `Self` argument, through the trait as `path` implements
-/// it.
+/// when it takes a `Self` argument and `SPARE` when it takes `spare`,
+/// through the trait as `path` implements it.
 fn call(context: &Context, path: &str, receiver: &str, other: Option<&str>, x: &str) -> String {
     let mut arguments = vec![context.receiver.call.replace("{}", receiver)];
-    if let (Some(kind), Some(other)) = (context.argument.kind, other) {
-        arguments.push(match kind {
-            ArgumentKind::Shared => format!("&{other}"),
-            ArgumentKind::Exclusive => format!("&mut {other}"),
-            ArgumentKind::Owned => String::from(other),
-        });
-    }
-    if context.takes_x() {
-        arguments.push(String::from(x));
+    // The subject's inherent method takes its parameters in its own order,
+    // `spare` last where it takes one; a payload's method what the call
+    // hands it, in the call's order.
+    let subject = context.inherent() && path == "S";
+    let taken = match subject {
+        true => vec![Parameter::Other, Parameter::X, Parameter::Spare],
+        false => context.cell.callee.handed(true, true),
+    };
+    for parameter in taken {
+        match parameter {
+            Parameter::Other => {
+                if let (Some(kind), Some(other)) = (context.argument.kind, other) {
+                    arguments.push(match kind {
+                        ArgumentKind::Shared => format!("&{other}"),
+                        ArgumentKind::Exclusive => format!("&mut {other}"),
+                        ArgumentKind::Owned => String::from(other),
+                    });
+                }
+            }
+            Parameter::X => {
+                if context.takes_x() {
+                    arguments.push(String::from(x));
+                }
+            }
+            Parameter::Spare => {
+                if context.inherent() && context.cell.callee.spare() {
+                    arguments.push(SPARE.to_string());
+                }
+            }
+        }
     }
     let turbofish = match context.qualifier.generic {
         Some(Generic::Turbofish) => "::<support::Three>",
@@ -638,7 +659,11 @@ fn base_expectation(context: &Context, slot: &Slot) -> Expect {
 fn inherent_expected(context: &Context, index: usize, payload: &str) -> String {
     let lift = context.cell.lift;
     match context.cell.callee {
-        Callee::Method | Callee::Renamed | Callee::Borrowing => {
+        Callee::Method
+        | Callee::Renamed
+        | Callee::Borrowing
+        | Callee::Listed
+        | Callee::Reordered => {
             let other = context.argument.kind.map(|_| "other_twin");
             let answer = call(&context.payload_side(), payload, "twin", other, "x");
             match lift {
@@ -652,9 +677,12 @@ fn inherent_expected(context: &Context, index: usize, payload: &str) -> String {
         Callee::Value | Callee::Field => {
             let place = match context.cell.callee {
                 Callee::Value => "twin",
-                Callee::Field | Callee::Method | Callee::Renamed | Callee::Borrowing => {
-                    "twin.state"
-                }
+                Callee::Field
+                | Callee::Method
+                | Callee::Renamed
+                | Callee::Borrowing
+                | Callee::Listed
+                | Callee::Reordered => "twin.state",
             };
             let read = match context.cell.target_node() {
                 Node::PayloadShared | Node::PayloadLent | Node::Shared | Node::Lent => {
@@ -858,7 +886,11 @@ fn write_method_checks(
         // the payload the variant holds, the one its own call answers.
         let place = match context.cell.callee {
             Callee::Field => String::from("&lent_held.state"),
-            Callee::Value | Callee::Method | Callee::Renamed => String::from("&lent_held"),
+            Callee::Value
+            | Callee::Method
+            | Callee::Renamed
+            | Callee::Listed
+            | Callee::Reordered => String::from("&lent_held"),
             Callee::Borrowing => call(&context.payload_side(), &payload, "lent_held", None, "x"),
         };
         writer.line(format!(
@@ -879,10 +911,26 @@ fn write_method_checks(
     if getters {
         writer.line("support::take_lent_mut();");
     }
+    // `spare` reaches the code that reads it: the method's own arm or
+    // body, or under a call that names it the payload's method; a call
+    // that leaves it out hands it to no payload.
+    let spare = context.inherent() && context.cell.callee.spare();
+    if spare {
+        writer.line("support::take_kept();");
+    }
     writer.line(format!(
         "let answer = observe({});",
         call(context, "S", "subject", other, "x")
     ));
+    if spare {
+        let kept = match method {
+            Expect::Twin if context.cell.callee.leaves_out() => 0,
+            Expect::Twin | Expect::Constant(_) | Expect::Default => SPARE,
+        };
+        writer.line(format!(
+            "assert_eq!(support::take_kept(), {kept}, \"spare kept by m on {name} with x = {{x}}\");"
+        ));
+    }
     if getters {
         let named = |slot: &Slot| {
             slot.target()

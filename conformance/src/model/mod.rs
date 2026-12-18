@@ -25,7 +25,7 @@ pub mod wording;
 
 pub use axes::{
     Agreement, Argument, Arms, Callee, Cfg, Conversion, Declaration, Deprecation, Generics, Home,
-    Item, Lift, Owner, Path, Qualifier, Receiver, Return, Second, Stack, Target, Third,
+    Item, Lift, Owner, Parameter, Path, Qualifier, Receiver, Return, Second, Stack, Target, Third,
 };
 pub use limits::{Anchor, Expected, Limit};
 pub use verdict::verdict;
@@ -375,11 +375,7 @@ impl Cell {
     /// calls the payload's own method by name, as method-call syntax does,
     /// rather than reading a place (inherent-methods.md).
     pub fn inherent_call(&self) -> bool {
-        self.path_descriptor().site == path::Site::Inherent
-            && matches!(
-                self.callee,
-                Callee::Method | Callee::Renamed | Callee::Borrowing
-            )
+        self.path_descriptor().site == path::Site::Inherent && self.callee.calls()
     }
 
     /// Returns whether the two variants hold one payload type: an inherent

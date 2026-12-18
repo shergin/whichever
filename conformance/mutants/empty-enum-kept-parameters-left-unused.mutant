@@ -1,0 +1,9 @@
+file: macros/src/forwarding.rs
+breaks: A method over an enum whose every variant is under `#[cfg]` allows its parameters to go unused in the build that leaves no variant, those a call written in full leaves out included, as `docs/what-is-generated.md` promises nothing a careful hand would not write.
+expect: survives
+reason: every call the model writes in full names `x`, so no cell holds a call that hands on nothing beside a parameter it leaves out, where the parameters left out are all the allowance has to go by.
+
+find:
+        (self.may_be_empty && !(self.arguments.is_empty() && self.kept.is_empty()))
+replace:
+        (self.may_be_empty && !self.arguments.is_empty())

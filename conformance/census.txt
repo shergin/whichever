@@ -709,6 +709,39 @@ suite own-arms-refusals
   never 30 unmodelled: an inherent method through a route ending in a method call under a receiver other than `&self`
   never 40 unmodelled: an inherent method with a return type the inherent docs do not describe for an enum
 
+suite calls-in-full
+  pass 312
+  limit 720
+  rejected 0
+  malformed 0
+  never 432 non-canonical
+  never 120 unmodelled: a parameter the call leaves out that nothing reads, the user's own unused argument
+  never 48 unmodelled: a struct's inherent or block method naming its field, not modelled yet
+  never 96 unmodelled: arms of the method's own over an enum of one variant
+
+suite calls-in-full-signatures
+  pass 712
+  limit 30
+  rejected 90
+  malformed 0
+  never 180 non-canonical
+  never 120 unmodelled: a lift over a future
+  never 60 unmodelled: a lift over an answer whose type the model does not spell
+  never 76 unmodelled: a parameter the call leaves out that nothing reads, the user's own unused argument
+  never 16 unmodelled: an `async fn` that returns a future
+  never 120 unmodelled: an inherent body for a return type that needs a payload to make
+  never 20 unmodelled: an inherent method with a return type the inherent docs do not describe for an enum
+  never 16 unmodelled: an inherent opaque future that captures an argument its `+ '_` does not name
+
+suite calls-in-full-arms
+  pass 48
+  limit 696
+  rejected 0
+  malformed 0
+  never 432 non-canonical
+  never 24 unmodelled: a parameter the call leaves out that nothing reads, the user's own unused argument
+  never 312 unmodelled: arms of the method's own over an enum empty in this build
+
 suite pinned
   pass 128
   limit 64
@@ -716,31 +749,31 @@ suite pinned
   malformed 0
 
 suite array
-  pass 19447
+  pass 19514
   limit 0
   rejected 0
   malformed 0
-  rows 19447
-  covered 135430
-  unreached 257346
+  rows 19514
+  covered 140601
+  unreached 272079
 
 suite array-limits
   pass 0
-  limit 1248
+  limit 1246
   rejected 0
   malformed 0
-  rows 1248
-  covered 16285
-  unreached 8511
+  rows 1246
+  covered 16452
+  unreached 8802
 
 suite array-rejected
   pass 0
   limit 0
-  rejected 1382
+  rejected 1348
   malformed 0
-  rows 1382
-  covered 14220
-  unreached 10576
+  rows 1348
+  covered 14356
+  unreached 10898
 
 suite known
   pass 0

@@ -18,7 +18,7 @@ use crate::model::receiver::{Binding, Handover};
 use crate::model::returns::{Associated, Conversion, FutureKind, Node};
 use crate::model::stack::OTHER;
 use crate::model::target::{Step, TargetDescriptor};
-use crate::model::{Callee, Lift, Receiver, Slot, Target};
+use crate::model::{Callee, Lift, Parameter, Receiver, Slot, Target};
 
 /// A place expression, kept as a tree so that a borrow of it can be
 /// written the way a hand writes it.
@@ -41,7 +41,12 @@ impl Method {
     fn callee_name(&self) -> &'static str {
         match self.callee {
             Callee::Renamed => "answer",
-            Callee::Method | Callee::Value | Callee::Field | Callee::Borrowing => "m",
+            Callee::Method
+            | Callee::Value
+            | Callee::Field
+            | Callee::Borrowing
+            | Callee::Listed
+            | Callee::Reordered => "m",
         }
     }
 
@@ -1068,10 +1073,18 @@ fn inherent_value(
             Place::Binding(_, _) | Place::Field(_, _) | Place::Call(_, _) => own.text(),
         },
         Callee::Field => field.text(),
-        Callee::Method | Callee::Renamed | Callee::Borrowing => String::new(),
+        Callee::Method
+        | Callee::Renamed
+        | Callee::Borrowing
+        | Callee::Listed
+        | Callee::Reordered => String::new(),
     };
     let value = match method.callee {
-        Callee::Method | Callee::Renamed | Callee::Borrowing => {
+        Callee::Method
+        | Callee::Renamed
+        | Callee::Borrowing
+        | Callee::Listed
+        | Callee::Reordered => {
             // A receiver that is a pinned reference or the box is built as
             // the trait's forwarding hands it over; any other is the target
             // the call autorefs.
@@ -1087,8 +1100,17 @@ fn inherent_value(
                     }
                 }
             };
-            let mut arguments: Vec<String> = other.into_iter().collect();
-            arguments.push(String::from("x"));
+            // The arguments in the order the payloads' method takes them:
+            // the call's, where the mark writes it in full.
+            let arguments: Vec<String> = method
+                .callee
+                .handed(other.is_some(), true)
+                .into_iter()
+                .map(|parameter| match parameter {
+                    Parameter::Other => other.clone().expect("the method takes `other`"),
+                    Parameter::X | Parameter::Spare => String::from(parameter.name()),
+                })
+                .collect();
             let mut call = format!(
                 "{receiver}.{}{}({})",
                 method.callee_name(),
@@ -1121,7 +1143,11 @@ fn inherent_value(
         Callee::Field => read(&field),
     };
     let handed = match method.callee {
-        Callee::Method | Callee::Renamed | Callee::Borrowing => value.clone(),
+        Callee::Method
+        | Callee::Renamed
+        | Callee::Borrowing
+        | Callee::Listed
+        | Callee::Reordered => value.clone(),
         Callee::Value | Callee::Field => standing,
     };
     match method.lift {

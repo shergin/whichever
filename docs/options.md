@@ -39,6 +39,7 @@ and is not read either.
 | [`remote = path`](restatements.md#enums-from-other-crates) | on the enum or the struct | Restates an enum or a struct another crate defines, so you can dispatch traits on it. |
 | [`#[dispatch(Trait)]`](structs.md#several-traits-several-fields) | on a field of a struct | Makes the field the target of `Trait`. |
 | [`forward(method, ..)`](#forwardmethod--the-methods-a-block-forwards-as-they-are) | on a partial impl block's attribute | The methods the block forwards as they are. The block must then account for every method of the trait. |
+| [`with`, `call`, `field`, `value`, `via`](#options-on-an-inherent-methods-mark) | on a method's mark in an inherent block | What each forwarding arm of that method becomes. |
 
 ## `Name = Type`: override an associated type
 
@@ -464,6 +465,40 @@ impl Store for Retrying {
 
 The errors, `#[cfg]` and restatements are in
 [Account for every method with `forward(..)`](partial-impl-blocks.md#account-for-every-method-with-forward).
+
+## Options on an inherent method's mark
+
+A method of an [inherent block](inherent-methods.md) is marked with the
+variants it is forwarded to, `#[dispatch(Circle)]` or `#[dispatch(*)]`.
+Options follow the variants, and change what each forwarding arm
+becomes:
+
+| Option | The arm becomes |
+| --- | --- |
+| (none) | `inner.method(args)`, every parameter handed on in the method's order |
+| [`with = path`](inherent-methods.md#with--path-wrap-the-result) | `path(inner.method(args))` |
+| [`call = name`](inherent-methods.md#call--name-forward-to-a-method-with-another-name) | `inner.name(args)`, every parameter handed on in the method's order |
+| [`call = name(a, b)`](inherent-methods.md#call--namea-b-hand-on-the-parameters-you-name) | `inner.name(a, b)` |
+| [`field = name`](inherent-methods.md#field--name-read-a-field) | the field `inner.name`, borrowed or read |
+| [`value`](inherent-methods.md#value-return-the-target-itself) | the target itself, borrowed or read |
+| [`via = route`](inherent-methods.md#via--route-reach-the-target-another-way) | the call or place, on the target the route reaches, whatever the method borrows |
+
+`call = name(a, b)` writes the call in full. Each argument is a
+parameter of the marked method, by its name, and one list serves every
+forwarding arm. It may name parameters in any order, one more than once,
+or none, `call = name()`. A parameter it leaves out is the method's own:
+your arms under `*` read it, or the method's body for the variants the
+mark does not list, so the method may take more than the payloads'
+method does. The receiver is not listed, and an argument is a name, not
+an expression. rustc judges the call as it would a hand-written arm,
+on the argument in the mark: E0061 for a wrong count, E0308 for a wrong
+type, E0382 for a value that is not `Copy` named twice (a `Copy` value
+or a shared reference may be).
+
+`call` makes no sense beside `field` or `value`, which make no call, and
+is an error there. In a [partial impl block](partial-impl-blocks.md),
+none of these options is taken but `via`: a trait method is called by
+its own name, with the trait's signature on both sides.
 
 ## Dispatching several traits
 

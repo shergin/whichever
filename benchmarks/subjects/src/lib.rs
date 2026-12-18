@@ -21,6 +21,13 @@
 //! generic, `#[inline]`, or small *and free of calls*, so a generated method
 //! that omits `#[inline]` stays an out-of-line call. That difference between
 //! strategies is real and is meant to show.
+//!
+//! The `wider` families are a second shape, the one an inherent method has
+//! when the enum's method takes more parameters than its payloads' method:
+//! most variants hold an operation whose `forward` takes the operands alone,
+//! and three are sources the enum answers from the other parameters.
+//! `hand`, `whichever`, `composition` and `composition_out_of_line` each
+//! export `wider::Any8` and `wider::Any32`, implementing [`Node`].
 
 #[macro_use]
 mod macros;
@@ -28,6 +35,8 @@ mod macros;
 pub mod payloads;
 
 pub mod ambassador;
+pub mod composition;
+pub mod composition_out_of_line;
 pub mod delegate;
 pub mod delegation;
 pub mod dynamic;
@@ -68,6 +77,29 @@ pub trait Dispatch: Sized {
 pub trait Resize: Dispatch {
     fn scaled(&self, factor: u64) -> Self;
 }
+
+/// An element of the `wider` benchmark: an enum whose `forward` takes more
+/// parameters than its payloads' `forward`, implemented by every `wider`
+/// family's enums.
+pub trait Node: Sized {
+    /// The strategy's name in the reports.
+    const SUBJECT: &'static str;
+
+    /// How many variants the type has, the three sources included; `make`
+    /// takes its variant modulo this.
+    const VARIANTS: usize;
+
+    /// Builds variant `variant % VARIANTS` from `(a, b)`: an operation
+    /// holding them, or a source holding a value or a slot drawn from them.
+    fn make(variant: usize, a: u64, b: u64) -> Self;
+
+    /// Hands the operands to an operation, or answers a source from its
+    /// value, the parameters or the inputs.
+    fn forward(&self, operands: &[u64; 2], parameters: &[u64], inputs: &[u64]) -> u64;
+}
+
+/// The length of the parameter and input tables a source's slot indexes.
+pub const SLOTS: usize = 16;
 
 /// Which variant each element of a collection holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,15 +164,38 @@ impl SplitMix64 {
 /// in element order, which is the friendliest heap layout it can get; see
 /// [`scatter`] for the other case.
 pub fn build<T: Dispatch>(len: usize, pattern: Pattern, seed: u64) -> Vec<T> {
+    build_with(len, pattern, seed, T::VARIANTS, T::make)
+}
+
+/// Builds `len` nodes whose variants follow `pattern`, from the same sequence
+/// of variants and values as [`build`].
+pub fn build_nodes<T: Node>(len: usize, pattern: Pattern, seed: u64) -> Vec<T> {
+    build_with(len, pattern, seed, T::VARIANTS, T::make)
+}
+
+fn build_with<T>(
+    len: usize,
+    pattern: Pattern,
+    seed: u64,
+    variants: usize,
+    make: impl Fn(usize, u64, u64) -> T,
+) -> Vec<T> {
     let mut rng = SplitMix64::new(seed);
     (0..len)
         .map(|index| {
-            let variant = pattern.variant(index, T::VARIANTS, &mut rng);
+            let variant = pattern.variant(index, variants, &mut rng);
             let a = rng.next_u64() >> 54;
             let b = rng.next_u64() >> 54;
-            T::make(variant, a, b)
+            make(variant, a, b)
         })
         .collect()
+}
+
+/// A table of [`SLOTS`] values the optimiser cannot know, for the parameters
+/// or the inputs of the `wider` benchmark.
+pub fn slots(seed: u64) -> Vec<u64> {
+    let mut rng = SplitMix64::new(seed);
+    (0..SLOTS).map(|_| rng.next_u64() >> 32).collect()
 }
 
 /// Permutes the elements in place. An enum carries its payload with it, so
@@ -220,6 +275,53 @@ mod tests {
     agree!(delegation_agrees_with_hand, delegation, resize: no);
     agree!(delegate_agrees_with_hand, delegate, resize: yes);
     agree!(box_dyn_agrees_with_hand, dynamic, resize: no);
+
+    /// Every `wider` subject must answer `forward` exactly like the
+    /// hand-written enum of the same variant count, sources included.
+    fn forwards_like<Reference: Node, Subject: Node>() {
+        let parameters = slots(SEED ^ 2);
+        let inputs = slots(SEED ^ 3);
+        let operands = [11, 13];
+        for pattern in Pattern::ALL {
+            let reference: Vec<Reference> = build_nodes(96, pattern, SEED);
+            let subject: Vec<Subject> = build_nodes(96, pattern, SEED);
+            for (r, s) in reference.iter().zip(&subject) {
+                assert_eq!(
+                    r.forward(&operands, &parameters, &inputs),
+                    s.forward(&operands, &parameters, &inputs),
+                    "{} forward, {pattern:?}",
+                    Subject::SUBJECT
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wider_whichever_agrees_with_hand() {
+        forwards_like::<hand::wider::Any8, whichever::wider::Any8>();
+        forwards_like::<hand::wider::Any32, whichever::wider::Any32>();
+    }
+
+    #[test]
+    fn wider_composition_agrees_with_hand() {
+        forwards_like::<hand::wider::Any8, composition::wider::Any8>();
+        forwards_like::<hand::wider::Any32, composition::wider::Any32>();
+    }
+
+    #[test]
+    fn wider_composition_out_of_line_agrees_with_hand() {
+        forwards_like::<hand::wider::Any8, composition_out_of_line::wider::Any8>();
+        forwards_like::<hand::wider::Any32, composition_out_of_line::wider::Any32>();
+    }
+
+    #[test]
+    fn wider_round_robin_reaches_every_source() {
+        let nodes: Vec<hand::wider::Any8> = build_nodes(8, Pattern::RoundRobin, SEED);
+        assert!(matches!(nodes[4], hand::wider::Any8::V4(_)));
+        assert!(matches!(nodes[5], hand::wider::Any8::Leaf(_)));
+        assert!(matches!(nodes[6], hand::wider::Any8::Parameter(_)));
+        assert!(matches!(nodes[7], hand::wider::Any8::Input(_)));
+    }
 
     #[test]
     fn monomorphic_agrees_with_a_uniform_hand_enum() {

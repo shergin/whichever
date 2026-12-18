@@ -1,0 +1,5 @@
+error: `value` calls no method, so `call` has nothing to name
+  --> tests/ui/value_with_a_call_written_in_full.rs:17:33
+   |
+17 |     #[dispatch(*, value, call = scaled(by))]
+   |                                 ^^^^^^

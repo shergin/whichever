@@ -1303,11 +1303,87 @@ impl TraitMark {
     }
 }
 
+/// The call a forwarding arm makes on its target: `call = name`, the
+/// method under another name, or `call = name(a, b)`, the call written in
+/// full.
+pub(crate) struct Call {
+    /// The method the arm calls.
+    pub(crate) name: Ident,
+    /// What the call is handed after the receiver, where the option writes
+    /// the call in full: parameters of the marked method by name, in the
+    /// call's own order. Without the list the call is handed every
+    /// parameter, in the method's order.
+    pub(crate) arguments: Option<Vec<Ident>>,
+}
+
+impl Call {
+    /// Returns the option's value as it is written, `name` or
+    /// `name(a, b)`, for a sentence that spells the mark.
+    pub(crate) fn spelled(&self) -> String {
+        let name = &self.name;
+        match &self.arguments {
+            None => name.to_string(),
+            Some(arguments) => {
+                let arguments: Vec<String> = arguments.iter().map(Ident::to_string).collect();
+                format!("{name}({})", arguments.join(", "))
+            }
+        }
+    }
+}
+
+impl Parse for Call {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let name: Ident = input.parse()?;
+        if !input.peek(syn::token::Paren) {
+            return Ok(Call {
+                name,
+                arguments: None,
+            });
+        }
+        let content;
+        parenthesized!(content in input);
+        let arguments = Punctuated::<Expr, Token![,]>::parse_terminated(&content)?
+            .into_iter()
+            .map(|argument| handed_parameter(argument, &name))
+            .collect::<Result<_>>()?;
+        Ok(Call {
+            name,
+            arguments: Some(arguments),
+        })
+    }
+}
+
+/// Returns the parameter an argument of `call = name(..)` names. The call
+/// is handed parameters of the marked method and nothing else: one list
+/// serves every forwarding arm, and a value that is no parameter has a
+/// place to be computed already, the method written without a mark that
+/// calls the marked one. The receiver is the call's own and is not
+/// listed.
+fn handed_parameter(argument: Expr, name: &Ident) -> Result<Ident> {
+    let parameter = match &argument {
+        Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() => path.path.get_ident(),
+        _ => None,
+    };
+    match parameter {
+        Some(parameter) if parameter == "self" => Err(Error::new(
+            parameter.span(),
+            format!("`self` is the receiver, which every arm makes the call on; `call = {name}(..)` lists what the method is handed after it"),
+        )),
+        Some(parameter) => Ok(parameter.clone()),
+        None => Err(Error::new_spanned(
+            &argument,
+            format!("`{}` is not a parameter's name, and `call = {name}(..)` hands on the method's parameters by name; a method written without a mark can compute any other value and pass it to this one as a parameter", spelling::spelled(&argument)),
+        )),
+    }
+}
+
 /// Which variants a method of an impl block forwards to, and how.
 pub(crate) struct ForwardingOptions {
     pub(crate) all: bool,
     pub(crate) variants: Vec<Ident>,
-    pub(crate) call: Option<Ident>,
+    /// `call = name` or `call = name(a, b)`: the call each arm makes, in
+    /// place of the method's own name handed every parameter.
+    pub(crate) call: Option<Call>,
     pub(crate) with: Option<Path>,
     /// The route to the target for this method, over the variants' own.
     pub(crate) via: Option<Route>,
@@ -1447,7 +1523,7 @@ impl ForwardingOptions {
         };
         if let (Some(reads), Some(call)) = (reads, &forwarding.call) {
             return Err(Error::new(
-                call.span(),
+                call.name.span(),
                 format!("{reads} calls no method, so `call` has nothing to name"),
             ));
         }
@@ -2257,5 +2333,115 @@ mod tests {
         let attribute = attribute("Store, forward(name)");
         assert!(attribute.path.is_some());
         assert_eq!(forwarded(&attribute.options), Some(vec!["name".to_owned()]));
+    }
+
+    /// The names a call written in full hands on, or none for a bare name.
+    fn handed(call: &Call) -> Option<Vec<String>> {
+        call.arguments
+            .as_ref()
+            .map(|arguments| arguments.iter().map(Ident::to_string).collect())
+    }
+
+    #[test]
+    fn a_call_is_a_name_or_a_name_with_the_parameters_it_hands_on() {
+        let call = |tokens: &str| {
+            syn::parse_str::<Call>(tokens)
+                .unwrap_or_else(|error| panic!("`{tokens}` reads: {error}"))
+        };
+        let bare = call("forward");
+        assert_eq!(bare.name, "forward");
+        assert_eq!(handed(&bare), None, "a bare name hands on every parameter");
+        assert_eq!(bare.spelled(), "forward");
+        let listed = call("forward(operands, slots)");
+        assert_eq!(listed.name, "forward");
+        assert_eq!(
+            handed(&listed),
+            Some(vec!["operands".to_owned(), "slots".to_owned()])
+        );
+        assert_eq!(listed.spelled(), "forward(operands, slots)");
+        let empty = call("forward()");
+        assert_eq!(
+            handed(&empty),
+            Some(vec![]),
+            "an empty list hands on nothing"
+        );
+        assert_eq!(empty.spelled(), "forward()");
+        let trailing = call("forward(operands,)");
+        assert_eq!(handed(&trailing), Some(vec!["operands".to_owned()]));
+        assert_eq!(
+            trailing.spelled(),
+            "forward(operands)",
+            "the sentence spells the list without its trailing comma"
+        );
+        let repeated = call("pair(right, left, left)");
+        assert_eq!(
+            handed(&repeated),
+            Some(vec![
+                "right".to_owned(),
+                "left".to_owned(),
+                "left".to_owned()
+            ]),
+            "the call's order and its repeats are its own"
+        );
+        let options: ForwardingOptions =
+            syn::parse_str("*, call = forward(operands), with = Some").unwrap();
+        let call = options.call.expect("a call");
+        assert_eq!(call.spelled(), "forward(operands)");
+        assert!(options.with.is_some() && options.all);
+    }
+
+    #[test]
+    fn a_call_hands_on_parameters_by_name_and_nothing_else() {
+        let call = |tokens: &str| message(syn::parse_str::<Call>(tokens));
+        let receiver = "`self` is the receiver, which every arm makes the call on; `call = forward(..)` lists what the method is handed after it";
+        assert_eq!(call("forward(self)"), receiver);
+        assert_eq!(call("forward(operands, self)"), receiver);
+        for (argument, spelled) in [
+            ("self.name", "self.name"),
+            ("&x", "&x"),
+            ("1", "1"),
+            ("x.clone()", "x.clone()"),
+            ("&slots[1..]", "&slots[1..]"),
+            ("crate::x", "crate::x"),
+        ] {
+            assert_eq!(
+                call(&format!("forward({argument})")),
+                format!("`{spelled}` is not a parameter's name, and `call = forward(..)` hands on the method's parameters by name; a method written without a mark can compute any other value and pass it to this one as a parameter"),
+            );
+        }
+        let error = syn::parse_str::<ForwardingOptions>("*, call = forward(operands, &x)")
+            .err()
+            .expect("an error");
+        assert!(
+            error
+                .to_string()
+                .starts_with("`&x` is not a parameter's name"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_call_with_a_list_is_still_refused_where_no_call_is_made() {
+        for (tokens, reads) in [
+            ("*, value, call = m(a)", "`value`"),
+            ("*, field = inner, call = m(a)", "`field = inner`"),
+            ("*, call = m(a), value", "`value`"),
+        ] {
+            assert_eq!(
+                message(syn::parse_str::<ForwardingOptions>(tokens)),
+                format!("{reads} calls no method, so `call` has nothing to name"),
+                "{tokens}"
+            );
+        }
+        for attribute in [
+            parse_quote!(#[dispatch(*, call = other(a))]),
+            parse_quote!(#[dispatch(Square, call = other())]),
+        ] {
+            let error = message(TraitMark::read(&attribute, Words::Enum));
+            assert_eq!(
+                error,
+                "`call` is an option of an inherent method; a trait method is called by its own name, and takes `via` only"
+            );
+        }
     }
 }

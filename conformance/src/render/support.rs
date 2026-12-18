@@ -16,6 +16,21 @@ std::thread_local! {
     /// last asked: what it does besides lending, which a route to the
     /// field in its place would skip.
     static LENT_MUT: Cell<u64> = const { Cell::new(0) };
+    /// What the last code that read an inherent method's `spare` kept: the
+    /// method's own arm or body, or a payload's method the call hands it
+    /// to.
+    static KEPT: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Keeps the `spare` a method was handed, so that the law sees which code
+/// read it.
+pub fn keep(spare: u64) {
+    KEPT.with(|kept| kept.set(spare));
+}
+
+/// Returns the `spare` last kept, and forgets it.
+pub fn take_kept() -> u64 {
+    KEPT.with(|kept| kept.replace(0))
 }
 
 /// Counts a loan of a wrapper's mutable getter.

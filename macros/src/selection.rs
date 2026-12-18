@@ -12,7 +12,7 @@ use syn::{
 
 use crate::arm::Arm;
 use crate::builds::Builds;
-use crate::options::ForwardingOptions;
+use crate::options::{Call, ForwardingOptions};
 use crate::site::Site;
 use crate::subject::{Entries, Subject, Target};
 use crate::words::Words;
@@ -68,7 +68,12 @@ impl<'a> OwnArms<'a> {
     /// was written as the hand's method is, statements and then the
     /// `match`, so its sentence names the way to keep both; any other body
     /// would never run.
-    fn read(body: &'a Block, entries: &Entries, method: &Ident, called: &Ident) -> Result<Self> {
+    fn read(
+        body: &'a Block,
+        entries: &Entries,
+        method: &Ident,
+        called: &impl std::fmt::Display,
+    ) -> Result<Self> {
         let Some(written) = Self::written(body) else {
             let message = if holds_match_on_self(body) {
                 format!("`{method}` is forwarded to every variant, so its body is one `match self` holding the arms of the variants the enum handles itself and nothing else; move this body's `match self` into an inherent method marked `#[dispatch(*, call = {called})]`, and call that method from `{method}`, written without a mark")
@@ -226,8 +231,13 @@ pub(crate) fn select_targets<'a>(
     // there is a body for the rest, which `*` leaves nothing to.
     let own = match body {
         Some(body) if forwarding.all && !subject.has_one_target() => {
-            let called = forwarding.call.as_ref().unwrap_or(method);
-            Some(OwnArms::read(body, entries, method, called)?)
+            // The mark the sentence about a body spells is this one, with
+            // its call as it is written.
+            let called = forwarding
+                .call
+                .as_ref()
+                .map_or_else(|| method.to_string(), Call::spelled);
+            Some(OwnArms::read(body, entries, method, &called)?)
         }
         _ => None,
     };
@@ -971,6 +981,40 @@ mod tests {
         ));
         assert!(
             error.contains("`#[dispatch(*, call = size)]`, and call that method from `encode`"),
+            "{error}"
+        );
+        // A call written in full is spelled with its list, so that the
+        // mark the sentence names is the one to write.
+        let error = message(select(
+            codecs(),
+            quote!(*, call = size(level, level,)),
+            Some(parse_quote!({
+                let zero = 0;
+                match self {
+                    Self::Skip => zero,
+                }
+            })),
+        ));
+        assert!(
+            error.contains(
+                "`#[dispatch(*, call = size(level, level))]`, and call that method from `encode`"
+            ),
+            "{error}"
+        );
+        let error = message(select(
+            codecs(),
+            quote!(*, call = size()),
+            Some(parse_quote!({
+                if false {
+                    return 0;
+                }
+                match self {
+                    Self::Skip => 0,
+                }
+            })),
+        ));
+        assert!(
+            error.contains("`#[dispatch(*, call = size())]`, and call that method from `encode`"),
             "{error}"
         );
     }

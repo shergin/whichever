@@ -133,8 +133,8 @@ blocks][partial-impl-blocks].
 An inherent `impl` block of a dispatch enum (or a dispatch struct) with
 `#[dispatch]` on it. Each method marked `#[dispatch(..)]` is forwarded to
 the variants it lists, or to every variant with `*`, by calling the
-payload's method of the same name. See [Inherent
-methods][inherent-methods].
+payload's method of the same name, or the one its `call` names. See
+[Inherent methods][inherent-methods].
 
 ```rust
 #[whichever::dispatch]

@@ -24,13 +24,13 @@ use syn::{
 };
 
 use crate::arm::{convert, hygienic, Arm, ArmContext, ArmKind, Declared};
-use crate::options::{ForwardingOptions, TraitOptions};
+use crate::options::{closest, listed, Call, ForwardingOptions, TraitOptions};
 use crate::refusal::{Refusal, WayOut};
 use crate::selection::{check_body, select_targets};
 use crate::shape::{
-    argument_kind, classify_receiver, classify_return, future_output, is_self, place_borrow,
-    takes_self_argument, turbofish, unsupported_receiver, Access, ArgumentKind, Conversion,
-    FutureShape, ReceiverKind, ReturnSite,
+    argument_kind, bindings, classify_receiver, classify_return, future_output, is_self,
+    place_borrow, takes_self_argument, turbofish, unsupported_receiver, Access, ArgumentKind,
+    Conversion, FutureShape, ReceiverKind, ReturnSite,
 };
 use crate::site::Site;
 use crate::spelling;
@@ -175,7 +175,7 @@ pub(crate) fn forward(request: Forward) -> Result<Generated> {
                 }
             } else {
                 ArmKind::MethodCall {
-                    name: options.call.as_ref().unwrap_or(&method),
+                    name: options.call.as_ref().map_or(&method, |call| &call.name),
                 }
             };
             (
@@ -254,6 +254,7 @@ pub(crate) fn forward(request: Forward) -> Result<Generated> {
         },
         resolution,
         entries,
+        mark.and_then(|mark| mark.options.call.as_ref()),
     )?;
     // A marked method selects its variants and gives the body for the
     // rest, or under `*` the arms it writes itself; the trait's attribute
@@ -440,7 +441,28 @@ pub(crate) fn forward_associated(request: Forward) -> Result<Associated> {
             ));
         }
     }
-    if takes_self_argument(&signature) {
+    // A call written in full hands on the parameters it names, and a
+    // `Self` among the ones it leaves out is not forwarded at all.
+    let handed = match mark.and_then(|mark| mark.options.call.as_ref()) {
+        Some(Call {
+            name,
+            arguments: Some(call),
+        }) => Some(Handed::read(call, name, &method, &typed(&signature, 0))?),
+        _ => None,
+    };
+    let forwards_self = match &handed {
+        Some(handed) => {
+            let parameters = typed(&signature, 0);
+            handed.arguments.iter().any(|(_, index)| {
+                matches!(
+                    argument_kind(&parameters[*index].ty),
+                    Some(ArgumentKind::SameVariant(_))
+                )
+            })
+        }
+        None => takes_self_argument(&signature),
+    };
+    if forwards_self {
         return Ok(Associated::Left(Error::new_spanned(
             declared,
             format!("`{method}` has no receiver and takes `Self` arguments, which are forwarded beside a receiver only; {way}"),
@@ -486,13 +508,23 @@ pub(crate) fn forward_associated(request: Forward) -> Result<Associated> {
         } => Some(of_trait.block_header),
         Origin::Inherent { .. } => None,
     };
-    let mut arguments = vec![];
-    for (index, input) in signature.inputs.iter_mut().enumerate() {
-        let FnArg::Typed(pat_type) = input else {
-            unreachable!("the method has no receiver")
-        };
-        arguments.push(bind(pat_type, index, names, &|ident| ident)?);
-    }
+    let arguments = match handed {
+        Some(handed) => handed
+            .arguments
+            .into_iter()
+            .map(|(binding, _)| binding)
+            .collect(),
+        None => {
+            let mut arguments = vec![];
+            for (index, input) in signature.inputs.iter_mut().enumerate() {
+                let FnArg::Typed(pat_type) = input else {
+                    unreachable!("the method has no receiver")
+                };
+                arguments.push(bind(pat_type, index, names, &|ident| ident)?);
+            }
+            arguments
+        }
+    };
     let (conversion, future) = classify_return(
         &signature.output,
         options,
@@ -534,7 +566,11 @@ pub(crate) fn forward_associated(request: Forward) -> Result<Associated> {
             }
         }
         Origin::Inherent { mark } => {
-            let name = mark.options.call.as_ref().unwrap_or(&method);
+            let name = mark
+                .options
+                .call
+                .as_ref()
+                .map_or(&method, |call| &call.name);
             quote_spanned! { *site => <#target_type>::#name #turbofish (#(#arguments),*) }
         }
     };
@@ -653,6 +689,100 @@ fn plain(ident: Ident) -> Pat {
     })
 }
 
+/// Returns the parameters of `signature` after its first `skip` inputs,
+/// which are the receiver where it has one.
+fn typed(signature: &Signature, skip: usize) -> Vec<&PatType> {
+    signature
+        .inputs
+        .iter()
+        .skip(skip)
+        .map(|input| match input {
+            FnArg::Typed(pat_type) => pat_type,
+            FnArg::Receiver(_) => unreachable!("the receiver is the first input"),
+        })
+        .collect()
+}
+
+/// What a call written in full, `call = name(a, b)`, is handed, read off
+/// the marked method's parameters.
+struct Handed {
+    /// Each argument of the call, in the call's order: the binding of the
+    /// parameter it names, and that parameter's index among the ones
+    /// after the receiver.
+    arguments: Vec<(Ident, usize)>,
+    /// The bindings of the parameters the call leaves to the method.
+    kept: Vec<Ident>,
+}
+
+impl Handed {
+    /// Reads `call`, the arguments of `call = called(..)` on `method`,
+    /// against `parameters`. The list is the call's own, as a hand writes
+    /// it in an arm: it names parameters in any order, one of them more
+    /// than once or not at all, and rustc judges the call it makes. An
+    /// argument names a parameter written as a plain identifier. A
+    /// parameter no argument names is the method's own, read by its arms
+    /// or its body for the rest and written as any pattern.
+    fn read(
+        call: &[Ident],
+        called: &Ident,
+        method: &Ident,
+        parameters: &[&PatType],
+    ) -> Result<Self> {
+        let named = |parameter: &PatType| match &*parameter.pat {
+            Pat::Ident(pattern) => Some(pattern.ident.clone()),
+            _ => None,
+        };
+        let mut arguments = vec![];
+        for argument in call {
+            let found = parameters
+                .iter()
+                .enumerate()
+                .find_map(|(index, parameter)| {
+                    named(parameter)
+                        .filter(|ident| ident == argument)
+                        .map(|ident| (ident, index))
+                });
+            let Some((mut binding, index)) = found else {
+                let names: Vec<String> = parameters
+                    .iter()
+                    .filter_map(|parameter| named(parameter))
+                    .map(|ident| ident.to_string())
+                    .collect();
+                // A name a pattern binds is the likeliest slip of all, and
+                // no other name is closer to what was meant.
+                let destructured: Vec<Ident> = parameters
+                    .iter()
+                    .filter(|parameter| named(parameter).is_none())
+                    .flat_map(|parameter| bindings(&parameter.pat))
+                    .collect();
+                let hint = match closest(&argument.to_string(), names.iter().map(String::as_str)) {
+                    _ if destructured.contains(argument) => format!("`{argument}` is part of one written as a pattern, which has no name of its own"),
+                    Some(near) => format!("did you mean `{near}`?"),
+                    None if names.is_empty() => format!("`{method}` has none to hand on"),
+                    None => format!("`{method}` takes {}", listed(&names)),
+                };
+                return Err(Error::new(
+                    argument.span(),
+                    format!("`{argument}` is not a parameter of `{method}`, and `call = {called}(..)` hands on the method's parameters by name; {hint}"),
+                ));
+            };
+            // The parameter's own identifier, so that the argument
+            // resolves as the parameter does, located where the call
+            // names it, so that what rustc says of the argument is said
+            // there.
+            binding.set_span(binding.span().located_at(argument.span()));
+            arguments.push((binding, index));
+        }
+        let kept = parameters
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !arguments.iter().any(|(_, named)| named == index))
+            .flat_map(|(_, parameter)| bindings(&parameter.pat))
+            .collect();
+        Ok(Handed { arguments, kept })
+    }
+}
+
 /// What is known about a method before any target is looked at: what its
 /// signature says, and what the entries its `match` is over say.
 pub(crate) struct MethodPlan {
@@ -660,9 +790,15 @@ pub(crate) struct MethodPlan {
     /// `self` resolves like a local variable, so the generated `match` uses
     /// the receiver's own token to share its hygiene.
     pub(crate) self_token: Token![self],
-    /// The binding of every argument after the receiver, in order.
+    /// The binding of every argument the call is handed after the
+    /// receiver, in the call's order: every parameter in the method's
+    /// order, or the ones `call = name(..)` names, as it names them.
     pub(crate) arguments: Vec<Ident>,
-    /// The arguments matched on the same variant as the receiver, by index.
+    /// The bindings of the parameters a call written in full leaves to the
+    /// method, which no forwarding arm reads.
+    pub(crate) kept: Vec<Ident>,
+    /// The arguments matched on the same variant as the receiver, by
+    /// their index among `arguments`.
     pub(crate) same_variant: Vec<(usize, Access)>,
     /// The generic arguments a call spells out, when inference could not.
     pub(crate) turbofish: Option<Vec<Ident>>,
@@ -725,6 +861,13 @@ impl MethodPlan {
     /// Variant(ref inner) => .. }`, and so does the engine, for a reference
     /// receiver. A `Self` argument is matched beside the receiver in a
     /// tuple, which has the fallback arm in every build and stays as it is.
+    ///
+    /// `call` is an inherent mark's `call`. Written in full, `call =
+    /// name(a, b)`, it is the argument list of every forwarding arm: the
+    /// parameters it names are what the `match` is planned over, a `Self`
+    /// among them matched beside the receiver, and the ones it leaves out
+    /// are the method's own, which the plan only keeps the names of.
+    #[allow(clippy::too_many_arguments)]
     fn read(
         signature: &mut Signature,
         names: ArgumentNames,
@@ -733,6 +876,7 @@ impl MethodPlan {
         site: &ReturnSite,
         resolution: Option<Span>,
         entries: &Entries,
+        call: Option<&Call>,
     ) -> Result<Self> {
         let (receiver, mut self_token) = match signature.receiver() {
             Some(receiver) => match classify_receiver(receiver) {
@@ -761,28 +905,57 @@ impl MethodPlan {
                 receiver.self_token = self_token;
             }
         }
+        // Reads how an argument handed on takes part in the `match`: a
+        // `Self` the method dispatches on is matched beside the receiver.
+        // `written` is the parameter as the signature writes it.
+        let matched_beside = |pat_type: &PatType, written: &str| -> Result<Option<Access>> {
+            let SelfArguments::Dispatch = self_arguments else {
+                return Ok(None);
+            };
+            match argument_kind(&pat_type.ty) {
+                Some(ArgumentKind::SameVariant(access)) => Ok(Some(access)),
+                Some(ArgumentKind::Plain) => Ok(None),
+                None => Err(Error::new_spanned(
+                    &pat_type.ty,
+                    format!("`{}` takes `{written}`, which mentions `Self` where no arm can match it: only `Self`, `&Self` and `&mut Self` arguments are forwarded; {}", site.method, way_out_of_a_signature(site)),
+                )),
+            }
+        };
         let mut arguments = vec![];
         let mut same_variant = vec![];
-        for (index, input) in signature.inputs.iter_mut().skip(1).enumerate() {
-            let FnArg::Typed(pat_type) = input else {
-                unreachable!("the receiver is the first input")
-            };
-            // The argument as the signature writes it, before it is bound.
-            let written = spelling::spelled(&*pat_type);
-            let binding = bind(pat_type, index, names, &resolve)?;
-            if let SelfArguments::Dispatch = self_arguments {
-                match argument_kind(&pat_type.ty) {
-                    Some(ArgumentKind::SameVariant(access)) => same_variant.push((index, access)),
-                    Some(ArgumentKind::Plain) => {}
-                    None => {
-                        return Err(Error::new_spanned(
-                            &pat_type.ty,
-                            format!("`{}` takes `{written}`, which mentions `Self` where no arm can match it: only `Self`, `&Self` and `&mut Self` arguments are forwarded; {}", site.method, way_out_of_a_signature(site)),
-                        ))
+        let mut kept = vec![];
+        match call {
+            Some(Call {
+                name,
+                arguments: Some(call),
+            }) => {
+                let parameters = typed(signature, 1);
+                let handed = Handed::read(call, name, &signature.ident, &parameters)?;
+                for (position, (binding, index)) in handed.arguments.into_iter().enumerate() {
+                    let parameter = parameters[index];
+                    if let Some(access) = matched_beside(parameter, &spelling::spelled(parameter))?
+                    {
+                        same_variant.push((position, access));
                     }
+                    arguments.push(binding);
+                }
+                kept = handed.kept;
+            }
+            _ => {
+                for (index, input) in signature.inputs.iter_mut().skip(1).enumerate() {
+                    let FnArg::Typed(pat_type) = input else {
+                        unreachable!("the receiver is the first input")
+                    };
+                    // The argument as the signature writes it, before it
+                    // is bound.
+                    let written = spelling::spelled(&*pat_type);
+                    let binding = bind(pat_type, index, names, &resolve)?;
+                    if let Some(access) = matched_beside(pat_type, &written)? {
+                        same_variant.push((index, access));
+                    }
+                    arguments.push(binding);
                 }
             }
-            arguments.push(binding);
         }
         let (conversion, future) = classify_return(&signature.output, options, site)?;
         // A method that takes the subject in a shared pointer and returns a
@@ -806,6 +979,7 @@ impl MethodPlan {
             receiver,
             self_token,
             arguments,
+            kept,
             same_variant,
             turbofish: turbofish(signature),
             conversion,
@@ -823,7 +997,7 @@ impl MethodPlan {
     /// `#[automatically_derived]`, under which rustc does not report it,
     /// and takes none.
     fn allow_unused_when_empty(&self, site: Site) -> Option<TokenStream2> {
-        (self.may_be_empty && !self.arguments.is_empty())
+        (self.may_be_empty && !(self.arguments.is_empty() && self.kept.is_empty()))
             .then(|| quote_spanned! { *site => #[allow(unused_variables)] })
     }
 
@@ -1093,6 +1267,7 @@ mod tests {
             },
             None,
             entries,
+            None,
         );
         match read {
             Ok(plan) => plan,
@@ -1494,6 +1669,7 @@ mod tests {
             },
             None,
             &entries,
+            None,
         );
         match read {
             Ok(_) => panic!("expected an error"),
@@ -1757,6 +1933,194 @@ mod tests {
             fallback(conditional, same, Some(parse_quote!(false)), None),
             Ok((Some("false".to_owned()), true)),
             "the arm is unreachable in a build without `B`"
+        );
+    }
+
+    /// Reads `call`, written as in `call = forward(..)`, against the
+    /// parameters of `signature` after its receiver.
+    fn handed(signature: &Signature, call: &[&str]) -> Result<Handed> {
+        let call: Vec<Ident> = call
+            .iter()
+            .map(|name| Ident::new(name, Span::call_site()))
+            .collect();
+        let called = Ident::new("forward", Span::call_site());
+        let skip = usize::from(signature.receiver().is_some());
+        Handed::read(&call, &called, &signature.ident, &typed(signature, skip))
+    }
+
+    /// The names of `idents`, in order.
+    fn names<'a>(idents: impl IntoIterator<Item = &'a Ident>) -> Vec<String> {
+        idents.into_iter().map(Ident::to_string).collect()
+    }
+
+    #[test]
+    fn a_call_written_in_full_keeps_its_order_and_its_repeats() {
+        let signature: Signature =
+            parse_quote!(fn pair(&self, left: u32, right: u32, unused: u8) -> u32);
+        let read = handed(&signature, &["right", "left", "left"]).unwrap();
+        assert_eq!(
+            names(read.arguments.iter().map(|(binding, _)| binding)),
+            ["right", "left", "left"]
+        );
+        assert_eq!(
+            read.arguments
+                .iter()
+                .map(|(_, index)| *index)
+                .collect::<Vec<_>>(),
+            [1, 0, 0],
+            "each argument carries the index of the parameter it names"
+        );
+        assert_eq!(names(&read.kept), ["unused"]);
+        let none = handed(&signature, &[]).unwrap();
+        assert!(
+            none.arguments.is_empty(),
+            "`call = name()` hands on nothing"
+        );
+        assert_eq!(names(&none.kept), ["left", "right", "unused"]);
+        let all = handed(&signature, &["left", "right", "unused"]).unwrap();
+        assert!(all.kept.is_empty());
+        let free: Signature = parse_quote!(fn make(scale: f32, bias: f32) -> Self);
+        let read = handed(&free, &["bias"]).unwrap();
+        assert_eq!(
+            read.arguments
+                .iter()
+                .map(|(binding, index)| (binding.to_string(), *index))
+                .collect::<Vec<_>>(),
+            [("bias".to_owned(), 1)],
+            "a function without a receiver counts its parameters from the first"
+        );
+        assert_eq!(names(&read.kept), ["scale"]);
+    }
+
+    #[test]
+    fn a_parameter_the_call_leaves_out_may_be_any_pattern() {
+        let signature: Signature = parse_quote!(
+            fn forward(
+                &self,
+                operands: &[u32],
+                (scale, bias): (f32, f32),
+                Point { x, y: height }: Point,
+                whole @ (first, _): (u8, u8),
+                [head, ref tail @ ..]: [u8; 3],
+                _: u8,
+            ) -> u32
+        );
+        let read = handed(&signature, &["operands"]).unwrap();
+        assert_eq!(
+            names(read.arguments.iter().map(|(binding, _)| binding)),
+            ["operands"]
+        );
+        assert_eq!(
+            names(&read.kept),
+            ["scale", "bias", "x", "height", "whole", "first", "head", "tail"],
+            "every binding of a left-out pattern is kept, and a wildcard binds none"
+        );
+        let whole = handed(&signature, &["whole"]).unwrap();
+        assert_eq!(
+            whole.arguments[0].1, 3,
+            "a parameter bound to a name beside its pattern is named by it"
+        );
+        assert!(!names(&whole.kept).contains(&"first".to_owned()));
+    }
+
+    #[test]
+    fn an_argument_that_names_no_parameter_says_what_the_method_takes() {
+        let opening = |argument: &str, method: &str| {
+            format!("`{argument}` is not a parameter of `{method}`, and `call = forward(..)` hands on the method's parameters by name; ")
+        };
+        let error = |signature: &Signature, call: &[&str]| match handed(signature, call) {
+            Ok(_) => panic!("expected an error"),
+            Err(error) => error.to_string(),
+        };
+        let misspelt: Signature =
+            parse_quote!(fn misspelt(&self, operands: &[u32], slots: &[u32]) -> u32);
+        assert_eq!(
+            error(&misspelt, &["operand"]),
+            opening("operand", "misspelt") + "did you mean `operands`?"
+        );
+        let far: Signature = parse_quote!(fn far(&self, operands: &[u32], slots: &[u32]) -> u32);
+        assert_eq!(
+            error(&far, &["inputs"]),
+            opening("inputs", "far") + "`far` takes `operands` and `slots`"
+        );
+        assert_eq!(
+            error(&far, &["operands", "inputs"]),
+            opening("inputs", "far") + "`far` takes `operands` and `slots`",
+            "the first argument that names nothing is the one reported"
+        );
+        let pattern: Signature =
+            parse_quote!(fn pattern(&self, operands: &[u32], (scale, bias): (f32, f32)) -> u32);
+        assert_eq!(
+            error(&pattern, &["scale"]),
+            opening("scale", "pattern")
+                + "`scale` is part of one written as a pattern, which has no name of its own"
+        );
+        let close_but_bound: Signature =
+            parse_quote!(fn close(&self, scales: f32, (scale, bias): (f32, f32)) -> u32);
+        assert_eq!(
+            error(&close_but_bound, &["scale"]),
+            opening("scale", "close")
+                + "`scale` is part of one written as a pattern, which has no name of its own",
+            "a name a pattern binds is said before a close name"
+        );
+        let nothing: Signature = parse_quote!(fn m(&self) -> u32);
+        assert_eq!(
+            error(&nothing, &["x"]),
+            opening("x", "m") + "`m` has none to hand on"
+        );
+        let only_patterns: Signature = parse_quote!(fn m(&self, (a, b): (u8, u8)) -> u32);
+        assert_eq!(
+            error(&only_patterns, &["c"]),
+            opening("c", "m") + "`m` has none to hand on"
+        );
+    }
+
+    #[test]
+    fn a_plan_over_a_call_written_in_full_matches_the_self_it_hands_on() {
+        // A struct's inherent method matches a `Self` beside the receiver.
+        let subject: Subject = parse_quote!(
+            struct Gauge(Level);
+        );
+        let entries = subject.read().unwrap();
+        let mut signature: Signature = parse_quote!(
+            fn blend(&self, weight: f32, other: &Self, ignored: &Self, (r, g): (u8, u8)) -> u32
+        );
+        let method = signature.ident.clone();
+        let call: Call = syn::parse_str("mix(other, weight)").unwrap();
+        let read = MethodPlan::read(
+            &mut signature,
+            ArgumentNames::WrittenOrGenerated,
+            SelfArguments::Dispatch,
+            None,
+            &ReturnSite {
+                method: &method,
+                subject: subject.ident(),
+                one_target: subject.has_one_target(),
+                way_out: way_out(),
+                default: None,
+                block: None,
+            },
+            None,
+            &entries,
+            Some(&call),
+        );
+        let plan = match read {
+            Ok(plan) => plan,
+            Err(error) => panic!("a plan: {error}"),
+        };
+        assert_eq!(names(&plan.arguments), ["other", "weight"]);
+        assert_eq!(
+            plan.same_variant
+                .iter()
+                .map(|(position, _)| *position)
+                .collect::<Vec<_>>(),
+            [0],
+            "a `Self` the call names is matched beside the receiver, by its place in the call"
+        );
+        assert_eq!(
+            names(&plan.kept),
+            ["ignored", "r", "g"],
+            "a `Self` the call leaves out is the method's own"
         );
     }
 }

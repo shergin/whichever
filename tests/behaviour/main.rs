@@ -10,6 +10,7 @@ mod async_and_unsafe_methods;
 mod async_trait_above_dispatchable;
 mod blocks_accounting_for_every_method;
 mod bounds_for_type_parameter_payloads;
+mod calls_written_in_full;
 mod carried_items;
 mod cfg_on_trait_items;
 mod cfg_on_variants_and_methods;

@@ -1,0 +1,5 @@
+error: `scale` is not a parameter of `forward`, and `call = forward(..)` hands on the method's parameters by name; `scale` is part of one written as a pattern, which has no name of its own
+  --> tests/ui/inherent_call_naming_a_name_inside_a_pattern.rs:19:34
+   |
+19 |     #[dispatch(*, call = forward(scale))]
+   |                                  ^^^^^

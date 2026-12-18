@@ -4,6 +4,6 @@ expect: killed
 witness: path=inherent callee=renamed
 
 find:
-                    name: options.call.as_ref().unwrap_or(&method),
+                    name: options.call.as_ref().map_or(&method, |call| &call.name),
 replace:
                     name: &method,

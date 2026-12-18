@@ -1001,6 +1001,7 @@
 //! | (none) | `inner.method(args)` |
 //! | `with = path` | `path(inner.method(args))` |
 //! | `call = name` | `inner.name(args)` |
+//! | `call = name(a, b)` | `inner.name(a, b)` |
 //! | `field = name` | the field `inner.name`, borrowed or read |
 //! | `value` | the target itself, borrowed or read |
 //! | `via = route` | the call or place, on the target the route reaches |
@@ -1054,7 +1055,9 @@
 //!   no variant, `_` or a binding, is an error;
 //! - are written in the method's declared return type, with no `with`
 //!   around them;
-//! - may read the fields their pattern binds;
+//! - may read the fields their pattern binds, and the method's parameters,
+//!   also one the payloads' method does not take (see [`call = name(a,
+//!   b)`](#call--namea-b-hand-on-the-parameters-you-name));
 //! - under `#[cfg]`, handle their variant where the `cfg` is on. Where it
 //!   is off, the variant is forwarded.
 //!
@@ -1107,11 +1110,18 @@
 //! ```
 //!
 //! The error on such a body names this way around, with the payloads'
-//! method in it. A body with no `match self` at all gets the other error,
-//! "its body would never run". A trait method works the same way: write
-//! it in full in a [partial impl
+//! method in it, and with the mark's list when the mark writes its call in
+//! full, as in `#[dispatch(*, call = describe(verbose))]`. A body with no
+//! `match self` at all gets the other error, "its body would never run".
+//! A trait method works the same way: write it in full in a [partial impl
 //! block](#partial-impl-blocks-write-some-methods-yourself), and have it
 //! call the inherent method that holds the `match`.
+//!
+//! The same split serves a value that no parameter holds. The plain method
+//! computes it and passes it to the marked one as a parameter, which the
+//! mark hands on with [`call = name(a,
+//! b)`](#call--namea-b-hand-on-the-parameters-you-name): one more call and
+//! no second `match`.
 //!
 //! ### How the call is written
 //!
@@ -1141,6 +1151,10 @@
 //!   lifetime.
 //! - **`call = name`** forwards to a payload method of another name:
 //!   `#[dispatch(*, call = describe)] pub fn label(&self) -> String;`.
+//!   Each arm hands on every parameter, in the method's order, as a mark
+//!   without `call` does. `call = name(a, b)` hands on only the ones it
+//!   names; see [`call = name(a,
+//!   b)`](#call--namea-b-hand-on-the-parameters-you-name).
 //! - **`field = name`** makes the arm read that field of the target. The
 //!   field is borrowed when the method returns a reference, and read by
 //!   value otherwise.
@@ -1170,6 +1184,110 @@
 //! - The return type is read as written, so a type alias for a reference
 //!   reads as a value.
 //!
+//! #### `call = name(a, b)`: hand on the parameters you name
+//!
+//! Sometimes the enum's method takes a parameter that the payloads' method
+//! does not: the enum answers some variants itself and needs a value for
+//! them that the payloads have no use for. Write the call in full, the
+//! payloads' method and in parentheses the parameters to hand on to it:
+//!
+//! ```
+//! # pub struct Circle(pub u32);
+//! # pub struct Square(pub u32);
+//! # impl Circle {
+//! #     pub fn radius(&self) -> u32 { self.0 }
+//! #     pub fn describe(&self, verbose: bool) -> String {
+//! #         if verbose { format!("circle {}", self.0) } else { "circle".into() }
+//! #     }
+//! # }
+//! # impl Square {
+//! #     pub fn describe(&self, verbose: bool) -> String {
+//! #         if verbose { format!("square {}", self.0) } else { "square".into() }
+//! #     }
+//! # }
+//! #[whichever::dispatch]
+//! pub enum AnyShape {
+//!     Circle(Circle),
+//!     Square(Square),
+//!     Empty,
+//! }
+//!
+//! #[whichever::dispatch]
+//! impl AnyShape {
+//!     #[dispatch(Circle, call = radius())]
+//!     pub fn radius_or(&self, default: u32) -> u32 {
+//!         default
+//!     }
+//!
+//!     #[dispatch(*, call = describe(verbose))]
+//!     pub fn describe(&self, verbose: bool, placeholder: &str) -> String {
+//!         match self {
+//!             Self::Empty => String::from(placeholder),
+//!         }
+//!     }
+//! }
+//!
+//! fn main() {
+//!     assert_eq!(AnyShape::Circle(Circle(2)).radius_or(0), 2);
+//!     assert_eq!(AnyShape::Empty.radius_or(1), 1);
+//!     assert_eq!(AnyShape::Square(Square(2)).describe(true, "nothing"), "square 2");
+//!     assert_eq!(AnyShape::Empty.describe(true, "nothing"), "nothing");
+//! }
+//! ```
+//!
+//! The `Circle` arm of `radius_or` is `inner.radius()`, handed nothing, and
+//! every other variant returns `default`. `describe` is one `match`:
+//! `Self::Circle(inner) => inner.describe(verbose)`, the same for `Square`,
+//! and your `Self::Empty => String::from(placeholder)`. `verbose` is handed
+//! on; `placeholder` is the method's own, and only your arm reads it.
+//!
+//! - **One list serves every forwarding arm**, since one call in every arm
+//!   is what makes the arms forwarding. A method whose variants need
+//!   different arguments is not forwarding: write it by hand.
+//! - **The list is the call, as you would write it in an arm.** It names
+//!   parameters in any order, one of them more than once,
+//!   `call = blend(color, color)`, or none, `call = name()`.
+//! - **rustc judges the call**, as it judges a hand-written arm: a wrong
+//!   number of arguments is E0061, a wrong type E0308 and a value that is
+//!   not `Copy` named twice E0382 (a `Copy` value or a shared reference may
+//!   be named twice), each reported on the argument inside `call =
+//!   name(..)`.
+//! - **A parameter the call leaves out is the method's own.** Your arms
+//!   under `*` read it, or the body does for the variants the method does
+//!   not list. No arm hands it on, so it may be written as any pattern,
+//!   such as `(scale, bias): (f32, f32)`. One that nothing reads gets
+//!   rustc's `unused_variables` warning, as in a hand-written method; the
+//!   attribute does not judge it, because an arm under `#[cfg]` may read
+//!   it in some builds only.
+//! - **An argument is the name of a parameter of the method.** Any other
+//!   name is an error on the argument, with "did you mean" when a
+//!   parameter's name is close. So is a name bound inside a parameter
+//!   written as a pattern, which has no name of its own to hand on: take
+//!   the value as one named parameter.
+//! - **The receiver is not listed.** Every arm makes the call on the
+//!   payload, so `self` in the list is an error.
+//! - **An argument is a name, not an expression.** The attribute is not a
+//!   place to write code, so `call = describe(!quiet)` is an error. Compute
+//!   the value in a method without a mark and pass it to the marked one as
+//!   a parameter, `self.describe(!quiet, "")`: one more call and no
+//!   second `match`.
+//! - **`call = name` without parentheses keeps its meaning**, every
+//!   parameter in the method's order, and a mark without `call` is that
+//!   with the method's own name.
+//! - **A `Self` parameter** the call names is handed on as it is, and on a
+//!   struct it is the other value's field. One it leaves out is the
+//!   method's own, and on a struct it is not looked at.
+//! - **A generic method's call spells out its generic arguments** where no
+//!   argument fixes them, as without the list, decided from the method's
+//!   whole signature.
+//! - **A variant that cannot be forwarded gets its error alone.** The arm
+//!   that stands in for it reads every parameter, named by the call or
+//!   not, so no warning about an unused parameter stands beside the error.
+//! - **Nothing else about the mark changes.** Beside `field` or `value`,
+//!   which make no call, `call` is an error in either form. In a partial
+//!   impl block `call` is an error too: a trait method has the trait's
+//!   signature on both sides, so there is no parameter to leave out.
+//!
 //! ### The fine print
 //!
 //! - **Methods that return `Self`.** A method returning `Self`,
@@ -1182,7 +1300,8 @@
 //! - **`async` methods**, and methods that return `impl Future`, are
 //!   awaited in each arm.
 //! - **`Self` arguments.** A `Self` argument is the enum itself. It is
-//!   handed to the payload's method as it is.
+//!   handed to the payload's method as it is. Under `call = name(a, b)`,
+//!   only the ones the call names are handed on.
 //! - **`self` by value on a `deref` variant.** A value cannot be moved out
 //!   of a `deref` variant that holds anything but a `Box`. So there, `field`
 //!   or `value` under `self` or `self: Box<Self>` gives an error, unless the
@@ -1209,6 +1328,13 @@
 //! - A method lists one field, since every value of the struct holds them
 //!   all. Listing two gives an error.
 //! - A `Self` argument is the other value's field, as in trait dispatch.
+//!   Under `call = name(a, b)`, a `Self` parameter the call names is the
+//!   other value's field, and one it leaves out is not looked at.
+//! - A method without a receiver takes `call = name(a, b)` too, as a path
+//!   call on the field's type handed the parameters the list names. A
+//!   `Self` parameter it names is an error, since a `Self` argument is
+//!   unwrapped beside a receiver only; one it leaves out is the method's
+//!   own.
 //! - A return-position `impl Trait` is forwarded as it is.
 //!
 //! ## Partial impl blocks: write some methods yourself

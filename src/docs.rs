@@ -78,6 +78,7 @@ pub mod glossary {}
 /// [glossary-target]: crate::docs::glossary#target
 /// [inherent-methods]: crate#inherent-methods
 /// [inherent-methods-around-the-match]: crate#code-around-the-match
+/// [inherent-methods-call-in-full]: crate#call--namea-b-hand-on-the-parameters-you-name
 /// [limits]: crate#requirements-and-limits
 /// [limits-conversions]: crate#conversions
 /// [limits-receivers]: crate#receivers

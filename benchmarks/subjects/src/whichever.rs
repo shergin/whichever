@@ -35,3 +35,15 @@ pub mod opaque {
         }
     }
 }
+
+pub mod wider {
+    use crate::payloads::*;
+
+    wider_family! {
+        subject: "whichever",
+        forward: whichever_forward,
+        enums [WhicheverWider8, WhicheverWider32] {
+            #[::whichever::dispatch]
+        }
+    }
+}

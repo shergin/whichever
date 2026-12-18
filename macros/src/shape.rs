@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use quote::ToTokens;
 use syn::visit::Visit;
 use syn::{
-    Error, FnArg, GenericArgument, GenericParam, Ident, Path, PathArguments, PathSegment, Receiver,
-    Result, ReturnType, Signature, Type, TypeParamBound, TypePath,
+    Error, FnArg, GenericArgument, GenericParam, Ident, Pat, PatIdent, Path, PathArguments,
+    PathSegment, Receiver, Result, ReturnType, Signature, Type, TypeParamBound, TypePath,
 };
 
 use crate::options::TraitOptions;
@@ -842,6 +842,28 @@ impl<'ast> Visit<'ast> for IdentCollector {
     }
 }
 
+/// Returns the identifiers `pattern` binds, in the order it writes them:
+/// the one name of a plain parameter, or every name a parameter written
+/// as a pattern takes apart.
+pub(crate) fn bindings(pattern: &Pat) -> Vec<Ident> {
+    let mut bindings = Bindings::default();
+    bindings.visit_pat(pattern);
+    bindings.0
+}
+
+/// The identifiers a pattern binds.
+#[derive(Default)]
+struct Bindings(Vec<Ident>);
+
+impl<'ast> Visit<'ast> for Bindings {
+    fn visit_pat_ident(&mut self, pattern: &'ast PatIdent) {
+        self.0.push(pattern.ident.clone());
+        if let Some((_, subpattern)) = &pattern.subpat {
+            self.visit_pat(subpattern);
+        }
+    }
+}
+
 /// Returns whether a method takes a `Self`, `&Self` or `&mut Self` argument,
 /// which the generated `match` looks at beside the receiver.
 pub(crate) fn takes_self_argument(signature: &Signature) -> bool {
@@ -1614,5 +1636,30 @@ mod tests {
         );
         assert!(ReceiverKind::Pinned(Borrow::Shared).borrow() == Some(Borrow::Shared));
         assert!(ReceiverKind::Pinned(Borrow::Exclusive).borrow() == Some(Borrow::Exclusive));
+    }
+
+    #[test]
+    fn a_pattern_binds_its_names_in_the_order_it_writes_them() {
+        let bound = |pattern: Pat| -> Vec<String> {
+            bindings(&pattern).iter().map(Ident::to_string).collect()
+        };
+        assert_eq!(bound(parse_quote!(operands)), ["operands"]);
+        assert_eq!(bound(parse_quote!(mut operands)), ["operands"]);
+        assert_eq!(bound(parse_quote!((scale, bias))), ["scale", "bias"]);
+        assert_eq!(
+            bound(parse_quote!(Point { x, y: height, .. })),
+            ["x", "height"],
+            "a shorthand field binds its own name, and a written one the name after the colon"
+        );
+        assert_eq!(
+            bound(parse_quote!(whole @ (first, second))),
+            ["whole", "first", "second"],
+            "the name before `@` comes first, then the names after it"
+        );
+        assert_eq!(bound(parse_quote!([head, ref tail @ ..])), ["head", "tail"]);
+        assert!(bound(parse_quote!(_)).is_empty());
+        assert!(bound(parse_quote!((_, _))).is_empty());
+        assert_eq!(bound(parse_quote!(&(a, ref b))), ["a", "b"]);
+        assert_eq!(bound(parse_quote!(&mut value)), ["value"]);
     }
 }

@@ -1,0 +1,5 @@
+error: `forward` is forwarded to every variant, but `Pair` holds 2 fields, not one payload; write its arm in the method's body, `match self { Self::Pair(..) => .. }`
+  --> tests/ui/inherent_all_with_a_two_field_variant_and_a_call_written_in_full.rs:21:12
+   |
+21 |     pub fn forward(&self, operands: &[u32], slots: &[u32], (scale, bias): (u32, u32)) -> u32;
+   |            ^^^^^^^

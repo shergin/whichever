@@ -27,3 +27,13 @@ pub mod opaque {
         enums [HandOpaque2, HandOpaque4, HandOpaque8, HandOpaque16, HandOpaque32] {}
     }
 }
+
+pub mod wider {
+    use crate::payloads::*;
+
+    wider_family! {
+        subject: "hand",
+        forward: hand_forward,
+        enums [HandWider8, HandWider32] {}
+    }
+}

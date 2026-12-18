@@ -1,4 +1,4 @@
-//! What the three benchmark binaries share: the collection size, the seed,
+//! What the benchmark binaries share: the collection size, the seed,
 //! the criterion configuration, the loops that are timed and the macro that
 //! names every subject.
 //!
@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use criterion::Criterion;
-use dispatch_subjects::{Dispatch, Resize};
+use dispatch_subjects::{Dispatch, Node, Resize};
 
 /// Elements per collection in the dispatch and method benchmarks: 1.5 MiB of
 /// enums. A branch predictor can memorise a random sequence of a thousand
@@ -66,6 +66,20 @@ pub fn total_name_len<T: Dispatch>(items: &[T]) -> usize {
 pub fn scaled_into<T: Resize>(items: &[T], factor: u64, out: &mut Vec<T>) {
     out.clear();
     out.extend(items.iter().map(|item| item.scaled(factor)));
+}
+
+/// Calls the `wider` enums' `forward` on every element with the same
+/// operands and tables, and folds the results like [`sum_area`].
+#[inline]
+pub fn sum_forward<T: Node>(
+    items: &[T],
+    operands: &[u64; 2],
+    parameters: &[u64],
+    inputs: &[u64],
+) -> u64 {
+    items.iter().fold(0u64, |acc, item| {
+        acc.wrapping_add(item.forward(operands, parameters, inputs))
+    })
 }
 
 /// Runs `$body` once per subject with `$T` bound to that subject's type at
@@ -140,6 +154,31 @@ macro_rules! for_each_resize_subject {
         }
         {
             type $T = ::dispatch_subjects::mono::$family::$Any;
+            $body;
+        }
+    }};
+}
+
+/// Runs `$body` once per subject of the `wider` benchmark, with `$T` bound to
+/// its enum of the given variant count: `for_each_wider_subject!(Any8, |T|
+/// ..)`. The order here is the order of the rows in the report.
+#[macro_export]
+macro_rules! for_each_wider_subject {
+    ($Any:ident, |$T:ident| $body:expr) => {{
+        {
+            type $T = ::dispatch_subjects::hand::wider::$Any;
+            $body;
+        }
+        {
+            type $T = ::dispatch_subjects::whichever::wider::$Any;
+            $body;
+        }
+        {
+            type $T = ::dispatch_subjects::composition::wider::$Any;
+            $body;
+        }
+        {
+            type $T = ::dispatch_subjects::composition_out_of_line::wider::$Any;
             $body;
         }
     }};

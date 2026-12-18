@@ -1,0 +1,5 @@
+error: `&slots[1..]` is not a parameter's name, and `call = forward(..)` hands on the method's parameters by name; a method written without a mark can compute any other value and pass it to this one as a parameter
+  --> tests/ui/inherent_call_handing_on_an_expression.rs:19:34
+   |
+19 |     #[dispatch(*, call = forward(&slots[1..]))]
+   |                                  ^^^^^^^^^^^
