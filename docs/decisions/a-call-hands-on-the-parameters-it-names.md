@@ -24,7 +24,7 @@ something for them the payloads have no use for. topos at `0c3ad47` has
 it in `Op<Tensor<E>>::forward`, the engine's call per node. 24 variants
 hold an operation whose `forward` takes the operands alone. Three are
 sources, answered from the run's parameter and input slots, which are two
-more parameters. The same block forwards five other methods with
+more parameters. Its blocks forward five other methods with
 `#[dispatch(*)]`; `forward` stayed 24 arms written out, because under `*`
 each arm handed on all three arguments and rustc answered every payload
 with E0061.
